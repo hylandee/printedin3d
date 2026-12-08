@@ -1,0 +1,24 @@
+{
+  "name": "printedin3d-cdk",
+  "version": "0.1.0",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "watch": "tsc -w",
+    "cdk": "cdk",
+    "synth": "cdk synth",
+    "diff": "cdk diff",
+    "deploy": "cdk deploy"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "aws-cdk": "^2.1149.0",
+    "prettier": "^3.9.1",
+    "ts-node": "^10.9.2",
+    "typescript": "~5.9.3"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "^2.260.0",
+    "constructs": "^10.5.0"
+  },
+  "private": true
+}
