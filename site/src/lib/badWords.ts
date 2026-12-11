@@ -31,11 +31,11 @@ export const DEFAULT_BANNED_WORDS: BannedWord[] = [
   w('jackass', true), w('dipshit', true), w('bullshit', true), w('horseshit', true),
   w('shithead', true), w('fuckhead', true), w('retard', true), w('bollocks', true),
   w('clitoris', true), w('blowjob', true), w('handjob', true), w('blow job', true),
-  w('hand job', true), w('epstein', true), w('lgbt', true),
+  w('hand job', true), w('epstein', true), w('lgbt', true), w('diddy', true), w('baby oil', true),
   w('ass', false), w('dick', false), w('cock', false), w('damn', false), w('hell', false),
   w('crap', false), w('piss', false), w('twat', false), w('wank', false), w('arse', false),
   w('prick', false), w('clit', false), w('chink', false), w('anus', false), w('anal', false),
-  w('gay', false), w('fag', false), w('big back', false),
+  w('gay', false), w('fag', false), w('big back', false), w('trump', false),
 ];
 
 // ── Normalization ────────────────────────────────────────────────────────────
@@ -87,8 +87,15 @@ function baseNormalize(text: string): string {
 /** Words of letters only. Runs of 1-2 letter pieces ("f u c k", "fu ck") are
  * also joined, to catch words spelled out with spaces. */
 function tokens(normalized: string): string[] {
-  const words = normalized.split(/\s+/).map((t) => t.replace(/[^a-z]/g, '')).filter(Boolean);
+  // Contractions aren't words of their own: "he'll" is "he", not "hell".
+  const raw = normalized.replace(/[a-z]['’‘`](ll|re|ve|d|s|t|m)(?![a-z])/g, (m) => m[0]).split(/\s+/);
+  const words = raw.map((t) => t.replace(/[^a-z]/g, '')).filter(Boolean);
   const out = [...words];
+  // Also the letter pieces of words with numbers or symbols stuck on ("trump2024", "my-ass")
+  for (const t of raw) {
+    const pieces = t.split(/[^a-z]+/).filter(Boolean);
+    if (pieces.length > 1) out.push(...pieces.filter((piece) => piece.length > 2));
+  }
   let run: string[] = [];
   const flush = () => {
     if (run.length > 1) out.push(run.join(''));
@@ -105,7 +112,12 @@ function tokens(normalized: string): string[] {
 /** The token lists to check: one with 1/!/| read as "i", one as "l". */
 function textVariants(text: string): string[][] {
   const base = baseNormalize(text);
-  return [tokens(readAmbiguousAs(base, 'i')), tokens(readAmbiguousAs(base, 'l'))];
+  const variants = [tokens(readAmbiguousAs(base, 'i')), tokens(readAmbiguousAs(base, 'l'))];
+  // A star between letters hides a vowel ("f*ck", "tr*mp")
+  if (/[a-z]\*+(?=[a-z])/.test(base)) {
+    for (const vowel of 'aeiou') variants.push(tokens(readAmbiguousAs(base.replace(/([a-z])\*+(?=[a-z])/g, `$1${vowel}`), 'i')));
+  }
+  return variants;
 }
 
 /** A banned word in comparable form: its letters, per word of a phrase. */
