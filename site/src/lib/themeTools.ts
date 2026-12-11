@@ -1,3 +1,4 @@
+import { PART_DEFS } from '@/lib/themeParts';
 // Helpers for the admin theme editor: ready-made looks, a palette built from
 // one color, readability (contrast) checks, and which parts of the page each
 // setting changes (for "where is this?" highlighting).
@@ -190,6 +191,10 @@ export function hintCss(): string {
       const list = sel.split(',').map((s) => `${scope} .grain-overlay ${s.trim()}`).join(', ');
       rules.push(`${list} { outline: 3px dashed #FF2BD6 !important; outline-offset: 3px; animation: pi3d-hint-pulse 1s ease-in-out infinite; }`);
     }
+  }
+  // Parts: body[data-pi3d-hint-part="hero.title1"] outlines that part
+  for (const { id } of PART_DEFS) {
+    rules.push(`body[data-pi3d-hint-part="${id}"] .grain-overlay [data-part="${id}"] { outline: 3px dashed #FF2BD6 !important; outline-offset: 4px; animation: pi3d-hint-pulse 1s ease-in-out infinite; }`);
   }
   rules.push('@keyframes pi3d-hint-pulse { 50% { outline-color: rgba(255, 43, 214, 0.35); } }');
   return rules.join('\n');

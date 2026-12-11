@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useDesign } from '@/components/DesignShell';
+import { useDesign, useWords } from '@/components/DesignShell';
 import { themeLabel } from '@/lib/themes';
 
 function VersionDropdown() {
@@ -33,6 +33,7 @@ function VersionDropdown() {
       <button
         type="button"
         className="design-toggle"
+        data-part="header.version"
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -69,6 +70,9 @@ export default function Header() {
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const pathname = usePathname();
+  const { pieces } = useDesign();
+  const w = useWords();
+  const pulse = pieces.pulse;
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 40);
@@ -86,13 +90,14 @@ export default function Header() {
   }, [menuOpen]);
 
   const navLinks = [
-    { label: 'Home', href: '/homepage' },
-    { label: 'Products', href: '/products' },
+    { label: w('nav.home'), href: '/homepage' },
+    { label: w('nav.products'), href: '/products' },
   ];
 
   return (
     <>
       <header
+        data-part="header.bar"
         className={`fixed top-0 left-0 w-full z-50 transition-all duration-500 ${
           scrolled ? 'nav-glass py-3' : 'py-5'
         }`}
@@ -107,6 +112,7 @@ export default function Header() {
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
               className="flex-shrink-0 transition-transform duration-300"
+              data-part="header.logo"
             >
               <polygon
                 points="18,3 32,10.5 32,25.5 18,33 4,25.5 4,10.5"
@@ -115,17 +121,18 @@ export default function Header() {
                 strokeWidth="2.5"
               />
             </svg>
-            <span className="font-display font-bold text-xl tracking-tight text-hex-dark">
-              Printed In 3D
+            <span data-part="header.name" className="font-display font-bold text-xl tracking-tight text-hex-dark">
+              {w('header.name')}
             </span>
           </Link>
 
           {/* Desktop Nav */}
-          <nav className="hidden md:flex items-center gap-1 bg-white/40 backdrop-blur-sm rounded-full px-2 py-1 border border-hex-border">
+          <nav data-part="header.links" className="hidden md:flex items-center gap-1 bg-white/40 backdrop-blur-sm rounded-full px-2 py-1 border border-hex-border">
             {navLinks?.map((link) => (
               <Link
                 key={link?.href}
                 href={link?.href}
+                data-part="header.link"
                 className={`px-5 py-2 rounded-full text-sm font-semibold transition-all duration-200 ${
                   pathname === link?.href
                     ? 'bg-hex-dark text-white shadow-sm'
@@ -140,8 +147,13 @@ export default function Header() {
           {/* Desktop CTA */}
           <div className="hidden md:flex items-center gap-3">
             <VersionDropdown />
-            <Link href="/products" className="btn-yellow pulse-glow text-sm">
-              Shop Now
+            <Link
+              href="/products"
+              data-part="header.shop"
+              className={`btn-yellow text-sm ${pulse.on ? 'pi3d-pulse' : ''}`}
+              style={pulse.on ? ({ '--pi3d-pulse': pulse.color } as React.CSSProperties) : undefined}
+            >
+              {w('header.shop')}
             </Link>
           </div>
 
@@ -182,6 +194,7 @@ export default function Header() {
               key={link?.href}
               href={link?.href}
               onClick={() => setMenuOpen(false)}
+              data-part="header.link"
               className={`font-display text-4xl font-bold transition-colors ${
                 pathname === link?.href ? 'text-hex-purple' : 'text-hex-dark hover:text-hex-purple'
               }`}
@@ -192,9 +205,10 @@ export default function Header() {
           <Link
             href="/products"
             onClick={() => setMenuOpen(false)}
+            data-part="header.shop"
             className="btn-yellow mt-4 text-base px-8 py-3"
           >
-            Shop Now
+            {w('header.shop')}
           </Link>
         </div>
       )}

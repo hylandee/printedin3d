@@ -6,6 +6,20 @@
 // settings that differ from the base are stored, and only those generate CSS,
 // so a theme with no overrides looks exactly like its base.
 
+import {
+  PartStyle,
+  PieceId,
+  PieceSettings,
+  isFontName,
+  partCss,
+  pieceOverrides,
+  sanitizeFontWeights,
+  sanitizeParts,
+  sanitizePiece,
+  PIECE_IDS,
+} from '@/lib/themeParts';
+import { sanitizeWords } from '@/lib/themeWords';
+
 export type BaseVersion = '0.9' | '1.0' | '1.1' | '1.2';
 export type EditableBase = '1.0' | '1.1' | '1.2';
 export const EDITABLE_BASES: EditableBase[] = ['1.0', '1.1', '1.2'];
@@ -44,10 +58,18 @@ export interface ThemeTokens {
   radius?: number;
   buttonRadius?: number;
   borderWidth?: number;
+  // Per-element settings, mix-in decorations, and weights to load for Google Fonts
+  parts?: Record<string, PartStyle>;
+  pieces?: Partial<Record<PieceId, PieceSettings>>;
+  fontWeights?: Record<string, string>;
+  /** Changed site words, by id (see themeWords). */
+  words?: Record<string, string>;
 }
 
-export type TokenKey = keyof ThemeTokens;
-export type ResolvedTokens = Required<ThemeTokens>;
+type NestedKey = 'parts' | 'pieces' | 'fontWeights' | 'words';
+/** The simple (single-value) settings. */
+export type TokenKey = Exclude<keyof ThemeTokens, NestedKey>;
+export type ResolvedTokens = Required<Omit<ThemeTokens, NestedKey>>;
 
 export interface ThemeRecord {
   version: string; // shown as "v1.3"; unique
@@ -188,13 +210,27 @@ export function sanitizeTokens(raw: unknown): ThemeTokens {
     else if (k === 'background2' && r[k] === '') out[k] = '';
   }
   for (const k of FONT_KEYS) {
-    if (typeof r[k] === 'string' && FONT_BY_NAME.has(r[k] as string)) out[k] = r[k] as string;
+    if (isFontName(r[k])) out[k] = r[k] as string;
   }
   for (const [k, range] of Object.entries(NUMBER_RANGES) as [keyof typeof NUMBER_RANGES, { min: number; max: number }][]) {
     const v = r[k];
     if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.min(range.max, Math.max(range.min, v));
   }
   if (typeof r.blobs === 'boolean') out.blobs = r.blobs;
+  const parts = sanitizeParts(r.parts);
+  if (parts) out.parts = parts;
+  if (r.pieces && typeof r.pieces === 'object') {
+    const pieces: Partial<Record<PieceId, PieceSettings>> = {};
+    for (const id of PIECE_IDS) {
+      const piece = sanitizePiece((r.pieces as Record<string, unknown>)[id]);
+      if (piece) pieces[id] = piece;
+    }
+    if (Object.keys(pieces).length) out.pieces = pieces;
+  }
+  const weights = sanitizeFontWeights(r.fontWeights);
+  if (weights) out.fontWeights = weights;
+  const words = sanitizeWords(r.words);
+  if (words) out.words = words;
   return out;
 }
 
@@ -203,16 +239,24 @@ export function onlyOverrides(base: BaseVersion, tokens: ThemeTokens): ThemeToke
   if (base === '0.9') return {};
   const defaults = BASE_DEFAULTS[base];
   const out: ThemeTokens = {};
-  (Object.keys(tokens) as TokenKey[]).forEach((k) => {
+  (Object.keys(tokens) as (keyof ThemeTokens)[]).forEach((k) => {
+    if (k === 'parts' || k === 'pieces' || k === 'fontWeights' || k === 'words') return;
     const v = tokens[k];
     if (v !== undefined && v !== defaults[k]) (out as Record<string, unknown>)[k] = v;
   });
+  if (tokens.parts && Object.keys(tokens.parts).length) out.parts = tokens.parts;
+  const pieces = pieceOverrides(base, tokens.pieces);
+  if (pieces) out.pieces = pieces;
+  if (tokens.fontWeights && Object.keys(tokens.fontWeights).length) out.fontWeights = tokens.fontWeights;
+  const words = sanitizeWords(tokens.words, true);
+  if (words) out.words = words;
   return out;
 }
 
 export function resolveTokens(theme: ThemeRecord): ResolvedTokens | null {
   if (theme.base === '0.9') return null;
-  return { ...BASE_DEFAULTS[theme.base], ...theme.tokens };
+  const { parts: _parts, pieces: _pieces, fontWeights: _weights, words: _words, ...simple } = theme.tokens;
+  return { ...BASE_DEFAULTS[theme.base], ...simple };
 }
 
 export function compareVersions(a: string, b: string): number {
@@ -296,16 +340,28 @@ function rgba(hex: string, percent: number): string {
 }
 
 export function fontStack(name: string): string {
-  return FONT_BY_NAME.get(name)?.stack ?? 'sans-serif';
+  return FONT_BY_NAME.get(name)?.stack ?? (isFontName(name) ? `'${name}', sans-serif` : 'sans-serif');
+}
+
+/** Google Fonts "family=" value for a font: from the quick-pick list, or any
+ * Google Font with the weights the editor recorded. '' for fonts the site
+ * already has. */
+export function googleFamilyParam(name: string, weights?: string): string {
+  const known = FONT_BY_NAME.get(name);
+  if (known) return known.google ?? '';
+  if (!isFontName(name)) return '';
+  const family = name.replace(/ /g, '+');
+  return weights && weights !== '400' ? `${family}:wght@${weights}` : family;
 }
 
 /** Google Fonts stylesheet URL for the theme's fonts, or '' if none are needed. */
 export function googleFontsHref(theme: ThemeRecord): string {
   const t = resolveTokens(theme);
   if (!t) return '';
-  const families = Array.from(new Set([t.fontHeading, t.fontBody, t.fontMono]))
-    .map((n) => FONT_BY_NAME.get(n)?.google)
-    .filter((g): g is string => !!g);
+  const names = [t.fontHeading, t.fontBody, t.fontMono, ...Object.values(theme.tokens.parts ?? {}).map((p) => p.font ?? '')].filter(Boolean);
+  const families = Array.from(new Set(names))
+    .map((n) => googleFamilyParam(n, theme.tokens.fontWeights?.[n]))
+    .filter(Boolean);
   return families.length ? `https://fonts.googleapis.com/css2?${families.map((f) => `family=${f}`).join('&')}&display=swap` : '';
 }
 
@@ -321,7 +377,9 @@ export function buildThemeCss(theme: ThemeRecord): string {
   const o = theme.tokens;
   const t = { ...d, ...o };
   const changed = (...keys: TokenKey[]) => keys.some((k) => o[k] !== undefined && o[k] !== d[k]);
-  if (!(Object.keys(o) as TokenKey[]).some((k) => changed(k))) return '';
+  const simpleKeys = (Object.keys(o) as (keyof ThemeTokens)[]).filter((k): k is TokenKey => k !== 'parts' && k !== 'pieces' && k !== 'fontWeights' && k !== 'words');
+  const hasParts = !!o.parts && Object.keys(o.parts).length > 0;
+  if (!simpleKeys.some((k) => changed(k)) && !hasParts) return '';
 
   const P = `.${CUSTOM_CLASS}`;
   const PP = `${P}${P}${P}`; // beats the base designs' own variable blocks
@@ -424,6 +482,9 @@ export function buildThemeCss(theme: ThemeRecord): string {
   if (changed('grain')) {
     css.push(`${P}.grain-overlay::after { opacity: ${t.grain / 1000} !important; }`);
   }
+
+  const parts = partCss(P, o.parts, fontStack, t.text);
+  if (parts) css.push(parts);
 
   if (vars.length) css.unshift(`${PP} { ${vars.join(' ')} }`);
   return css.join('\n');

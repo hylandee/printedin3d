@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { waitingListService, WaitlistEntry, getInitials, parseMultiColorParts } from '@/lib/services/waitingListService';
 import { favoriteCustomerService, FavoriteCustomer, normalizeName, applyDiscounts } from '@/lib/services/favoriteCustomerService';
 import { createClient } from '@/lib/supabase/client';
-import { useDesign } from '@/components/DesignShell';
+import { useDesign, useWords } from '@/components/DesignShell';
 
 // Price lookup map for all products (regular + seasonal + secret)
 const PRODUCT_PRICES: Record<string, number> = {
@@ -56,6 +56,7 @@ async function loadCustomPricesFromSupabase(): Promise<Record<string, number>> {
 
 export default function WaitingList() {
   const { design } = useDesign();
+  const w = useWords();
   const isOld = design === 'old';
   const [list, setList] = useState<WaitlistEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -115,28 +116,28 @@ export default function WaitingList() {
         {/* Header */}
         {isOld ? (
           <div className="text-center mb-12">
-            <p className="text-xs font-bold uppercase tracking-[0.35em] text-hex-purple mb-3">
-              Live Queue
+            <p data-part="waitlist.label" className="text-xs font-bold uppercase tracking-[0.35em] text-hex-purple mb-3">
+              {w('waitlist.label')}
             </p>
-            <h2 className="font-display text-5xl font-bold tracking-tight text-hex-dark leading-none mb-4">
-              Waiting List
+            <h2 data-part="waitlist.title" className="font-display text-5xl font-bold tracking-tight text-hex-dark leading-none mb-4">
+              {w('waitlist.title')}
             </h2>
-            <p className="text-hex-muted text-base max-w-sm mx-auto">
-              {loading ? 'Loading…' : `${list.length} ${list.length === 1 ? 'person' : 'people'} currently in queue. View a product and pick your color to join.`}
+            <p data-part="waitlist.count" className="text-hex-muted text-base max-w-sm mx-auto">
+              {loading ? 'Loading…' : w('waitlist.count').replace(/\{count\}/g, `${list.length} ${list.length === 1 ? 'person' : 'people'}`)}
             </p>
           </div>
         ) : (
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10 pb-8 border-b border-hex-border">
             <div>
-              <p className="h-mono text-xs uppercase tracking-[0.3em] text-hex-purple mb-4">
-                Live Queue
+              <p data-part="waitlist.label" className="h-mono text-xs uppercase tracking-[0.3em] text-hex-purple mb-4">
+                {w('waitlist.label')}
               </p>
-              <h2 className="font-display text-6xl md:text-7xl font-extrabold tracking-tighter text-hex-dark leading-[0.9]">
-                Waiting List
+              <h2 data-part="waitlist.title" className="font-display text-6xl md:text-7xl font-extrabold tracking-tighter text-hex-dark leading-[0.9]">
+                {w('waitlist.title')}
               </h2>
             </div>
-            <p className="text-hex-muted text-base max-w-xs md:text-right">
-              {loading ? 'Loading…' : `${list.length} ${list.length === 1 ? 'person' : 'people'} currently in queue. View a product and pick your color to join.`}
+            <p data-part="waitlist.count" className="text-hex-muted text-base max-w-xs md:text-right">
+              {loading ? 'Loading…' : w('waitlist.count').replace(/\{count\}/g, `${list.length} ${list.length === 1 ? 'person' : 'people'}`)}
             </p>
           </div>
         )}
@@ -145,12 +146,12 @@ export default function WaitingList() {
         <div className="flex flex-col gap-3">
           {loading && (
             <div className="text-center py-16 text-hex-muted text-sm">
-              Loading waiting list…
+              {w('waitlist.loading')}
             </div>
           )}
           {!loading && list.length === 0 && (
             <div className="text-center py-16 text-hex-muted text-sm">
-              The waiting list is empty. View a product to reserve your spot.
+              {w('waitlist.empty')}
             </div>
           )}
           {list.map((entry, idx) => {
@@ -174,11 +175,11 @@ export default function WaitingList() {
               ? applyDiscounts(productPrice, { halfOff: hasHalfOff, favoritePercent: favorite.discountPercent })
               : null;
             return (
-              <div key={entry.id} className={`waitlist-item${anyFavorite ? ' wl-favorite' : ''}`}>
+              <div key={entry.id} data-part={anyFavorite ? undefined : 'waitlist.row'} className={`waitlist-item${anyFavorite ? ' wl-favorite' : ''}`}>
                 <div className="wl-row">
                   {/* Position */}
                   <div className="wl-rank">
-                    <span className="text-xs font-bold text-hex-muted">{idx + 1}</span>
+                    <span data-part="waitlist.number" className="text-xs font-bold text-hex-muted">{idx + 1}</span>
                   </div>
                   {/* Avatar */}
                   <div className="wl-avatar">
@@ -201,7 +202,7 @@ export default function WaitingList() {
                   {/* Name + product */}
                   <div className="wl-info">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <p className={`text-sm font-semibold text-hex-dark truncate${anyFavorite ? ' wl-favorite-name' : ''}`}>
+                      <p data-part={anyFavorite ? undefined : 'waitlist.name'} className={`text-sm font-semibold text-hex-dark truncate${anyFavorite ? ' wl-favorite-name' : ''}`}>
                         {entry.name}
                       </p>
                       {anyFavorite && (
@@ -209,26 +210,26 @@ export default function WaitingList() {
                       )}
                       {productPrice !== null && (
                         favorite && favoritePrice !== null ? (
-                          <span className="text-xs font-bold text-hex-purple flex-shrink-0 flex items-center gap-1 flex-wrap">
+                          <span data-part="waitlist.price" className="text-xs font-bold text-hex-purple flex-shrink-0 flex items-center gap-1 flex-wrap">
                             <span className="line-through opacity-70">${productPrice}</span>
                             {hasHalfOff && <span>half off +</span>}
                             <span>{favorite.discountPercent}% off!</span>
                             <span>${favoritePrice}</span>
                           </span>
                         ) : hasHalfOff && halfPrice !== null ? (
-                          <span className="text-xs font-bold text-hex-purple flex-shrink-0 flex items-center gap-1">
+                          <span data-part="waitlist.price" className="text-xs font-bold text-hex-purple flex-shrink-0 flex items-center gap-1">
                             <span className="line-through opacity-70">${productPrice}</span>
                             <span>half off!</span>
                             <span>${halfPrice}</span>
                           </span>
                         ) : (
-                          <span className="text-xs font-bold text-hex-purple flex-shrink-0">
+                          <span data-part="waitlist.price" className="text-xs font-bold text-hex-purple flex-shrink-0">
                             ${productPrice}
                           </span>
                         )
                       )}
                     </div>
-                    <p className="text-xs text-hex-muted truncate">
+                    <p data-part="waitlist.product" className="text-xs text-hex-muted truncate">
                       {entry.product}
                     </p>
                   </div>
@@ -298,8 +299,8 @@ export default function WaitingList() {
         </div>
 
         {list.length > 0 && (
-          <p className="text-center text-xs text-hex-muted mt-6">
-            To join the list, view a product, pick your color, and confirm your order.
+          <p data-part="waitlist.note" className="text-center text-xs text-hex-muted mt-6">
+            {w('waitlist.note')}
           </p>
         )}
       </div>

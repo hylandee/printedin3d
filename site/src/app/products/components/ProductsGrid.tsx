@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { useWords } from '@/components/DesignShell';
 import AppImage from '@/components/ui/AppImage';
 import { waitingListService, AVATAR_PICTURES } from '@/lib/services/waitingListService';
 import { favoriteCustomerService, applyDiscounts } from '@/lib/services/favoriteCustomerService';
@@ -233,6 +234,7 @@ const products: Product[] = [
 type ModalStep = 'detail' | 'color' | 'color2' | 'multicolor' | 'confirm' | 'waitlist' | 'rejected';
 
 export default function ProductsGrid() {
+  const w = useWords();
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
   const [modalStep, setModalStep] = useState<ModalStep>('detail');
   const [selectedColor, setSelectedColor] = useState<typeof COLOR_OPTIONS[0] | null>(null);
@@ -533,18 +535,19 @@ export default function ProductsGrid() {
           <div className="flex items-center gap-2 mb-4">
             <Link
               href="/homepage"
+              data-part="products.crumbs"
               className="text-xs font-semibold text-hex-muted hover:text-hex-dark transition-colors"
             >
-              Home
+              {w('nav.home')}
             </Link>
-            <span className="text-hex-muted text-xs">/</span>
-            <span className="text-xs font-semibold text-hex-dark">Products</span>
+            <span data-part="products.crumbs" className="text-hex-muted text-xs">/</span>
+            <span data-part="products.crumbs" className="text-xs font-semibold text-hex-dark">{w('nav.products')}</span>
           </div>
-          <p className="text-xs font-bold uppercase tracking-[0.35em] text-hex-purple mb-4">
-            All Products
+          <p data-part="products.label" className="text-xs font-bold uppercase tracking-[0.35em] text-hex-purple mb-4">
+            {w('products.label')}
           </p>
-          <h1 className="font-display text-6xl md:text-7xl font-bold tracking-tight text-hex-dark leading-none mb-5">
-            The Stuff
+          <h1 data-part="products.title" className="font-display text-6xl md:text-7xl font-bold tracking-tight text-hex-dark leading-none mb-5">
+            {w('products.title')}
           </h1>
         </div>
       </div>
@@ -575,6 +578,7 @@ export default function ProductsGrid() {
               <div
                 key={product.id}
                 ref={(el) => { cardRefs.current[i] = el; }}
+                data-part="products.card"
                 className={`reveal reveal-delay-${i + 1} card-hex overflow-hidden group ${
                   product.isMystery ? 'mystery-card' : ''
                 } ${isOOS ? 'bg-gray-200 opacity-75' : 'cursor-pointer'}`}
@@ -660,19 +664,20 @@ export default function ProductsGrid() {
                         return null;
                       })()}
                       <h2
+                        data-part="products.name"
                         className={`font-display text-2xl font-bold tracking-tight mb-1 ${
                           isOOS ? 'text-gray-400' : product.isMystery ? 'text-hex-dark' : 'text-hex-dark'
                         }`}
                       >
                         {displayProduct.name}
                       </h2>
-                      <p className={`text-sm mb-4 leading-relaxed ${isOOS ? 'text-gray-400' : product.isMystery ? 'text-hex-muted' : 'text-hex-muted'}`}>
-                        {isOOS ? <span className="text-red-500 font-semibold">Out of Stock</span> : displayProduct.tagline}
+                      <p data-part="products.tagline" className={`text-sm mb-4 leading-relaxed ${isOOS ? 'text-gray-400' : product.isMystery ? 'text-hex-muted' : 'text-hex-muted'}`}>
+                        {isOOS ? <span className="text-red-500 font-semibold">{w('products.outOfStock')}</span> : displayProduct.tagline}
                       </p>
 
                       {/* Specs row */}
                       <div className="flex flex-wrap gap-2 mb-4">
-                        <span className="wait-badge">
+                        <span data-part="products.wait" className="wait-badge">
                           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                             <circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" />
                           </svg>
@@ -683,22 +688,24 @@ export default function ProductsGrid() {
 
                     {/* Price + CTA */}
                     <div className="flex items-center justify-between">
-                      <span className={`price-badge text-lg ${isOOS ? 'opacity-40' : ''}`}>
+                      <span data-part="products.price" className={`price-badge text-lg ${isOOS ? 'opacity-40' : ''}`}>
                         {displayProduct.price}
                       </span>
                       <div className="flex items-center gap-2">
                         <button
+                          data-part="products.details"
                           className={`text-xs font-semibold ${product.isMystery ? 'text-hex-muted' : 'text-hex-muted'} hover:underline`}
                           onClick={(e) => { e.stopPropagation(); if (!isOOS) { setActiveProduct(displayProduct); setIsSeasonalModal(isSeasonalCard); } }}
                         >
-                          Details
+                          {w('products.details')}
                         </button>
                         {(!product.isMystery || holidayOverride) && !isOOS && (
                           <button
-                            className="btn-yellow text-sm"
+                            data-part="products.view"
+                          className="btn-yellow text-sm"
                             onClick={(e) => { e.stopPropagation(); openProduct(displayProduct, isSeasonalCard); }}
                           >
-                            View
+                            {w('products.view')}
                           </button>
                         )}
                       </div>
@@ -716,6 +723,7 @@ export default function ProductsGrid() {
               return (
               <div
                 key={item.id}
+                data-part="products.card"
                 className={`card-hex overflow-hidden group ${isCustomOOS ? 'bg-gray-200 opacity-75' : 'cursor-pointer'}`}
                 onClick={() => {
                   if (isCustomOOS) return;
@@ -840,14 +848,14 @@ export default function ProductsGrid() {
                         }
                         return null;
                       })()}
-                      <h2 className={`font-display text-2xl font-bold tracking-tight mb-1 ${isCustomOOS ? 'text-gray-400' : 'text-hex-dark'}`}>
+                      <h2 data-part="products.name" className={`font-display text-2xl font-bold tracking-tight mb-1 ${isCustomOOS ? 'text-gray-400' : 'text-hex-dark'}`}>
                         {item.name}
                       </h2>
-                      <p className={`text-sm mb-4 leading-relaxed ${isCustomOOS ? 'text-gray-400' : 'text-hex-muted'}`}>
-                        {isCustomOOS ? <span className="text-red-500 font-semibold">Out of Stock</span> : item.description}
+                      <p data-part="products.tagline" className={`text-sm mb-4 leading-relaxed ${isCustomOOS ? 'text-gray-400' : 'text-hex-muted'}`}>
+                        {isCustomOOS ? <span className="text-red-500 font-semibold">{w('products.outOfStock')}</span> : item.description}
                       </p>
                       <div className="flex flex-wrap gap-2 mb-4">
-                        <span className="wait-badge">
+                        <span data-part="products.wait" className="wait-badge">
                           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                             <circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" />
                           </svg>
@@ -856,9 +864,10 @@ export default function ProductsGrid() {
                       </div>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className={`price-badge text-lg ${isCustomOOS ? 'opacity-40' : ''}`}>{item.price}</span>
+                      <span data-part="products.price" className={`price-badge text-lg ${isCustomOOS ? 'opacity-40' : ''}`}>{item.price}</span>
                       {!isCustomOOS && (
                         <button
+                          data-part="products.view"
                           className="btn-yellow text-sm"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -890,7 +899,7 @@ export default function ProductsGrid() {
                             }
                           }}
                         >
-                          View
+                          {w('products.view')}
                         </button>
                       )}
                     </div>

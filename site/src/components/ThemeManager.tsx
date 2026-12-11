@@ -3,7 +3,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BUILTIN_THEMES,
-  FONT_OPTIONS,
   MAX_TITLE_LENGTH,
   NUMBER_RANGES,
   ThemeRecord,
@@ -11,16 +10,73 @@ import {
   TokenKey,
   VERSION_PATTERN,
   compareVersions,
-  fontStack,
   onlyOverrides,
   resolveTokens,
   themeLabel,
 } from '@/lib/themes';
 import { THEME_PRESETS, hintCss, paletteFromColor, readabilityIssues, readableOn } from '@/lib/themeTools';
+import {
+  FillStyle,
+  HEX_DEFAULTS,
+  HexFill,
+  HexMotion,
+  PART_BY_ID,
+  PART_DEFS,
+  PartStyle,
+  PieceId,
+  PieceSettings,
+  resolvePieces,
+} from '@/lib/themeParts';
+import FontPicker from '@/components/FontPicker';
+import { WORD_DEFS, WORD_MAX, WordDef } from '@/lib/themeWords';
 import { saveThemes, setThemePreview, useThemeState } from '@/lib/themeStore';
 
 type NumberKey = keyof typeof NUMBER_RANGES;
-type Tab = 'easy' | 'all';
+type Tab = 'easy' | 'parts' | 'pieces';
+
+/** "rgb(1, 2, 3)" → "#010203"; null for transparent or unreadable colors. */
+function cssColorToHex(c: string): string | null {
+  const m = c.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/);
+  if (!m || (m[4] !== undefined && parseFloat(m[4]) === 0)) return null;
+  return `#${[m[1], m[2], m[3]].map((v) => Math.round(Number(v)).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+}
+
+/** How a part looks right now on the page, to show as its starting values. */
+interface PageLook {
+  color: string | null;
+  font: string;
+  weight: number;
+  background: string | null;
+  border: string | null;
+  radius: number;
+  thickness: number;
+}
+
+function readPartFromPage(id: string): PageLook {
+  const el = document.querySelector(`.grain-overlay [data-part="${id}"]`);
+  const none: PageLook = { color: null, font: '', weight: 400, background: null, border: null, radius: 0, thickness: 2 };
+  if (!el) return none;
+  const kind = PART_BY_ID.get(id)?.kind;
+  const target = kind === 'hexagon' || kind === 'icon' ? el.querySelector('svg > polygon, polygon') ?? el : kind === 'stars' ? el.querySelector('.star-on') ?? el : el;
+  const cs = getComputedStyle(target);
+  const color = kind === 'hexagon' || kind === 'icon'
+    ? cssColorToHex(cs.stroke)
+    : kind === 'stars'
+      ? cssColorToHex(cs.color)
+      : cssColorToHex(cs.webkitTextFillColor) ?? cssColorToHex(cs.color) ?? cssColorToHex(cs.webkitTextStrokeColor);
+  const box = getComputedStyle(el);
+  return {
+    color,
+    font: cs.fontFamily.split(',')[0].replace(/["']/g, '').trim(),
+    weight: Number(cs.fontWeight) || 400,
+    background: cssColorToHex(box.backgroundColor),
+    border: cssColorToHex(box.borderBottomColor),
+    radius: parseFloat(box.borderTopLeftRadius) || 0,
+    thickness: parseFloat(cs.strokeWidth) || 2,
+  };
+}
+
+const WEIGHT_NAMES: Record<number, string> = { 100: 'Hairline', 200: 'Extra light', 300: 'Light', 400: 'Normal', 500: 'Medium', 600: 'Semi-bold', 700: 'Bold', 800: 'Extra bold', 900: 'Black' };
 
 const inputCls = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-purple-400';
 const btnPrimary = 'flex-1 bg-purple-600 hover:bg-purple-700 text-white rounded-lg py-2.5 text-sm font-bold transition-colors disabled:opacity-50';
@@ -91,6 +147,10 @@ export default function ThemeManager() {
   const [mode, setMode] = useState<'list' | 'add' | 'edit'>('list');
   const [tab, setTab] = useState<Tab>('easy');
   const [openSection, setOpenSection] = useState<string | null>(null);
+  const [selectedPart, setSelectedPart] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [openPiece, setOpenPiece] = useState<string | null>(null);
+  const [openArea, setOpenArea] = useState<string | null>(PART_DEFS[0].area);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -133,9 +193,50 @@ export default function ThemeManager() {
     return () => {
       document.body.classList.remove('pi3d-theme-editing');
       delete document.body.dataset.pi3dHint;
+      delete document.body.dataset.pi3dHintPart;
       style.remove();
     };
   }, []);
+
+  // Pick mode: click any marked part of the page to edit it.
+  useEffect(() => {
+    if (!picking) return;
+    document.body.classList.add('pi3d-picking');
+    let hovered: Element | null = null;
+    const partAt = (t: EventTarget | null) => {
+      const el = t instanceof Element ? t.closest('[data-part]') : null;
+      return el && !el.closest('.secret-panel') && el.closest('.grain-overlay') ? el : null;
+    };
+    const over = (e: MouseEvent) => {
+      const el = partAt(e.target);
+      if (hovered && hovered !== el) hovered.classList.remove('pi3d-pick-hover');
+      if (el) el.classList.add('pi3d-pick-hover');
+      hovered = el;
+    };
+    const click = (e: MouseEvent) => {
+      if (e.target instanceof Element && e.target.closest('.secret-panel')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const el = partAt(e.target);
+      const id = el?.getAttribute('data-part');
+      if (id && PART_BY_ID.has(id)) {
+        setSelectedPart(id);
+        setOpenArea(PART_BY_ID.get(id)!.area);
+        setPicking(false);
+      }
+    };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setPicking(false); };
+    document.addEventListener('mouseover', over, true);
+    document.addEventListener('click', click, true);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.body.classList.remove('pi3d-picking');
+      hovered?.classList.remove('pi3d-pick-hover');
+      document.removeEventListener('mouseover', over, true);
+      document.removeEventListener('click', click, true);
+      document.removeEventListener('keydown', key);
+    };
+  }, [picking]);
 
   const resolved = draft ? resolveTokens(draft) : null;
   const builtinOriginal = BUILTIN_THEMES.find((t) => t.version === editingVersion);
@@ -166,6 +267,33 @@ export default function ThemeManager() {
     commit({ ...draft, tokens }, `reset-${keys.join()}`);
   };
   const isSet = (...keys: TokenKey[]) => !!draft && keys.some((k) => draft.tokens[k] !== undefined);
+
+  /** Changes one part's settings; undefined values go back to the original. */
+  const setPart = (id: string, patch: PartStyle, key: string) => {
+    if (!draft) return;
+    const parts = { ...(draft.tokens.parts ?? {}) };
+    const merged = Object.fromEntries(Object.entries({ ...parts[id], ...patch }).filter(([, v]) => v !== undefined)) as PartStyle;
+    if (Object.keys(merged).length) parts[id] = merged;
+    else delete parts[id];
+    setTokens({ parts }, key);
+  };
+  const setPiece = (id: PieceId, patch: PieceSettings, key: string) => {
+    if (!draft) return;
+    const pieces = { ...(draft.tokens.pieces ?? {}) };
+    pieces[id] = { ...pieces[id], ...patch };
+    setTokens({ pieces }, key);
+  };
+  const setWord = (id: string, text: string | undefined) => {
+    if (!draft) return;
+    const words = { ...(draft.tokens.words ?? {}) };
+    if (text === undefined) delete words[id];
+    else words[id] = text.slice(0, WORD_MAX);
+    setTokens({ words }, `word-${id}`);
+  };
+
+  /** Remembers which weights a chosen Google Font has, so they get loaded. */
+  const withWeights = (family: string, weights?: string): ThemeTokens =>
+    weights && draft ? { fontWeights: { ...(draft.tokens.fontWeights ?? {}), [family]: weights } } : {};
   const undo = () => { lastChange.current.key = ''; setStep((s) => Math.max(0, s - 1)); };
   const redo = () => { lastChange.current.key = ''; setStep((s) => Math.min(history.length - 1, s + 1)); };
 
@@ -187,6 +315,9 @@ export default function ThemeManager() {
     lastChange.current = { key: '', at: 0 };
     setTab('easy');
     setOpenSection(null);
+    setSelectedPart(null);
+    setPicking(false);
+    setOpenPiece(null);
     setConfirmDelete(false);
     setConfirmDiscard(false);
     setError('');
@@ -341,19 +472,10 @@ export default function ThemeManager() {
           </span>
           {resetLink(...keys)}
         </div>
-        <select
+        <FontPicker
           value={value}
-          onChange={(e) => setTokens(Object.fromEntries(keys.map((k) => [k, e.target.value])), keys.join())}
-          className={inputCls}
-          {...hint(keys[0])}
-        >
-          {FONT_OPTIONS.map((f) => (
-            <option key={f.name} value={f.name}>{f.name}</option>
-          ))}
-        </select>
-        <span className="text-lg text-gray-800 leading-tight" style={{ fontFamily: fontStack(value) }}>
-          Printed In 3D — hexagons 123
-        </span>
+          onChange={(family, weights) => setTokens({ ...Object.fromEntries(keys.map((k) => [k, family])), ...withWeights(family, weights) }, keys.join())}
+        />
       </div>
     );
   };
@@ -368,6 +490,356 @@ export default function ThemeManager() {
       {resetLink(k)}
     </label>
   );
+
+
+  // ── Parts and pieces ──────────────────────────────────────────────────────
+
+  const hintPart = (id: string) => { document.body.dataset.pi3dHintPart = id; };
+  const clearPartHint = () => { delete document.body.dataset.pi3dHintPart; };
+
+  const segmented = <T extends string>(options: [T, string][], value: T | undefined, onPick: (v: T) => void) => (
+    <div className="grid gap-1 rounded-lg bg-gray-100 p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+      {options.map(([v, label]) => (
+        <button key={v} type="button" onClick={() => onPick(v)} className={`rounded-md py-1.5 text-xs font-bold ${value === v ? 'bg-white text-purple-700 shadow-sm' : 'text-gray-600'}`}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  const field = (label: string, help: string | null, control: React.ReactNode, reset?: () => void, changed?: boolean) => (
+    <div className="flex flex-col gap-1 text-sm text-gray-800">
+      <div className="flex items-center gap-2">
+        <span className="flex-1 min-w-0">
+          <span className="block font-semibold">{label}</span>
+          {help && <span className="block text-xs text-gray-500">{help}</span>}
+        </span>
+        {changed && reset && (
+          <button type="button" onClick={reset} className="text-xs font-semibold text-purple-700 hover:underline">put back</button>
+        )}
+      </div>
+      {control}
+    </div>
+  );
+
+  const colorInput = (value: string, onPick: (v: string) => void, label: string) => (
+    <input type="color" aria-label={label} value={value} onChange={(e) => onPick(e.target.value.toUpperCase())} className="h-10 w-full cursor-pointer rounded-lg border border-gray-300 bg-white p-0.5" />
+  );
+
+  const range = (value: number, min: number, max: number, stepSize: number, onPick: (n: number) => void, ends?: [string, string]) => (
+    <>
+      <input type="range" min={min} max={max} step={stepSize} value={value} onChange={(e) => onPick(Number(e.target.value))} className="w-full accent-purple-600" />
+      {ends && (
+        <div className="flex justify-between text-[11px] text-gray-500">
+          <span>{ends[0]}</span>
+          <span>{ends[1]}</span>
+        </div>
+      )}
+    </>
+  );
+
+  const checkbox = (label: string, checked: boolean, onPick: (v: boolean) => void) => (
+    <label className="flex items-center gap-2 text-sm font-semibold text-gray-800">
+      <input type="checkbox" checked={checked} onChange={(e) => onPick(e.target.checked)} className="accent-purple-600 h-5 w-5" />
+      {label}
+    </label>
+  );
+
+  const wordInput = (def: WordDef) => {
+    const value = draft?.tokens.words?.[def.id] ?? def.default;
+    const changed = draft?.tokens.words?.[def.id] !== undefined;
+    const long = def.default.length > 40;
+    const cls = `${inputCls} ${changed ? 'border-purple-400' : ''}`;
+    return (
+      <div key={def.id} className="flex flex-col gap-1 text-sm text-gray-800">
+        <div className="flex items-center gap-2">
+          <span className="flex-1 min-w-0 font-semibold">{def.label}</span>
+          {changed && (
+            <button type="button" onClick={() => setWord(def.id, undefined)} className="text-xs font-semibold text-purple-700 hover:underline">put back</button>
+          )}
+        </div>
+        {long ? (
+          <textarea value={value} rows={2} maxLength={WORD_MAX} onChange={(e) => setWord(def.id, e.target.value)} className={`${cls} resize-none`} />
+        ) : (
+          <input type="text" value={value} maxLength={WORD_MAX} onChange={(e) => setWord(def.id, e.target.value)} className={cls} />
+        )}
+        {def.help && <span className="text-xs text-gray-500">{def.help}</span>}
+        {changed && !value.trim() && <span className="text-xs text-amber-600">Empty, so the original words “{def.default}” will show.</span>}
+      </div>
+    );
+  };
+
+  const partWords = (id: string) => {
+    const defs = WORD_DEFS.filter((d) => d.part === id);
+    if (!defs.length) return null;
+    return (
+      <div className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-gray-50 p-3">
+        <p className="text-xs text-gray-500">Change what it says. Clear the box or tap “put back” to use the original words.</p>
+        {defs.map(wordInput)}
+      </div>
+    );
+  };
+
+  const partEditor = (id: string) => {
+    const def = PART_BY_ID.get(id);
+    if (!def || !draft) return null;
+    const p: PartStyle = draft.tokens.parts?.[id] ?? {};
+    const page = readPartFromPage(id);
+    const set = (patch: PartStyle, key: string) => setPart(id, patch, `${id}-${key}`);
+    const highlight = resolved?.highlight ?? '#7B5EA7';
+    const changed = Object.keys(p).length > 0;
+
+    const header = (
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={() => setSelectedPart(null)} className="flex-shrink-0 px-2 py-1.5 rounded-lg bg-gray-100 text-sm font-semibold text-gray-800">← Parts</button>
+        <div className="flex-1 min-w-0">
+          <p className="font-bold text-gray-800 truncate">{def.label}</p>
+          <p className="text-xs text-gray-500">{def.help}</p>
+        </div>
+      </div>
+    );
+    const followTheme = changed && (
+      <button
+        type="button"
+        onClick={() => {
+          const parts = { ...(draft.tokens.parts ?? {}) };
+          delete parts[id];
+          setTokens({ parts }, `${id}-reset`);
+        }}
+        className="w-full border border-gray-300 text-gray-700 rounded-lg py-2 text-sm font-semibold hover:bg-gray-50"
+      >
+        ↺ Put this part back to how it was
+      </button>
+    );
+
+    if (def.kind === 'icon') {
+      const color = p.color ?? page.color ?? '#7B5EA7';
+      return (
+        <div className="flex flex-col gap-3" onMouseEnter={() => hintPart(id)} onMouseLeave={clearPartHint}>
+          {header}
+          {field('Color', 'The color of the hexagon’s outline.', colorInput(color, (v) => set({ color: v }, 'color'), 'Logo color'), () => set({ color: undefined }, 'color'), p.color !== undefined)}
+          {field('Thickness', 'How thick the hexagon’s outline is.', range(p.thickness ?? page.thickness, 1, 6, 0.5, (n) => set({ thickness: n }, 'thickness'), ['Thin', 'Thick']), () => set({ thickness: undefined }, 'thickness'), p.thickness !== undefined)}
+          {field('Inside', 'Hollow shows only the outline. Filled colors in the middle. Glass makes the middle look like frosted glass.', segmented<HexFill>([['none', 'Hollow'], ['solid', 'Filled'], ['glass', 'Glass']], p.hexFill ?? 'none', (v) => set({ hexFill: v }, 'fill')), () => set({ hexFill: undefined, fillColor: undefined }, 'fill'), p.hexFill !== undefined)}
+          {p.hexFill === 'solid' && field('Fill color', 'The color inside the hexagon.', colorInput(p.fillColor ?? color, (v) => set({ fillColor: v }, 'fillColor'), 'Fill color'))}
+          {followTheme}
+        </div>
+      );
+    }
+
+    if (def.kind === 'stars') {
+      return (
+        <div className="flex flex-col gap-3" onMouseEnter={() => hintPart(id)} onMouseLeave={clearPartHint}>
+          {header}
+          {field('Filled stars', 'The color of the stars a reviewer gave.', colorInput(p.color ?? page.color ?? '#FACC15', (v) => set({ color: v }, 'color'), 'Filled star color'), () => set({ color: undefined }, 'color'), p.color !== undefined)}
+          {field('Empty stars', 'The leftover gray stars on reviews with fewer than 5 stars.', colorInput(p.color2 ?? '#D1D5DB', (v) => set({ color2: v }, 'color2'), 'Empty star color'), () => set({ color2: undefined }, 'color2'), p.color2 !== undefined)}
+          {followTheme}
+        </div>
+      );
+    }
+
+    if (def.kind === 'box') {
+      const bg = p.background ?? page.background ?? resolved?.surface ?? '#FFFFFF';
+      const border = p.borderColor ?? page.border ?? resolved?.border ?? '#FFFFFF';
+      return (
+        <div className="flex flex-col gap-3" onMouseEnter={() => hintPart(id)} onMouseLeave={clearPartHint}>
+          {header}
+          {field('Background color', 'The color that fills the box.', colorInput(bg, (v) => set({ background: v }, 'bg'), 'Background color'), () => set({ background: undefined, bgOpacity: undefined }, 'bg'), p.background !== undefined)}
+          {field('See-through', 'Slide left to let the page behind show through the box. All the way right makes it a solid color.', range(p.bgOpacity ?? 100, 0, 100, 1, (n) => set({ bgOpacity: n, background: bg }, 'bgOpacity'), ['See-through', 'Solid']))}
+          {field('Frosted blur', 'Blurs whatever shows through the box, like frosted glass. Only noticeable when the box is see-through.', range(p.blur ?? 0, 0, 40, 1, (n) => set({ blur: n }, 'blur'), ['None', 'Very frosted']), () => set({ blur: undefined }, 'blur'), p.blur !== undefined)}
+          {field('Outline color', 'The color of the line around the edge of the box.', colorInput(border, (v) => set({ borderColor: v, borderWidth: p.borderWidth ?? 1 }, 'border'), 'Edge color'), () => set({ borderColor: undefined, borderOpacity: undefined, borderWidth: undefined }, 'border'), p.borderColor !== undefined || p.borderWidth !== undefined)}
+          {field('Outline thickness', 'How thick the line around the box is. All the way left removes it.', range(p.borderWidth ?? 1, 0, 8, 1, (n) => set({ borderWidth: n, borderColor: border }, 'borderWidth'), ['None', 'Thick']))}
+          {field('Outline strength', 'How strong or faint the outline color is.', range(p.borderOpacity ?? 100, 0, 100, 1, (n) => set({ borderOpacity: n, borderColor: border }, 'borderOpacity'), ['Faint', 'Solid']))}
+          {field('Corners', 'Slide right for rounder corners, left for sharp square ones.', range(p.radius ?? page.radius, 0, 60, 1, (n) => set({ radius: n }, 'radius'), ['Square', 'Round']), () => set({ radius: undefined }, 'radius'), p.radius !== undefined)}
+          {field('Shadow', 'A soft shadow under the box that makes it look like it’s floating.', range(p.shadow ?? 0, 0, 100, 5, (n) => set({ shadow: n }, 'shadow'), ['None', 'Strong']), () => set({ shadow: undefined }, 'shadow'), p.shadow !== undefined)}
+          {followTheme}
+        </div>
+      );
+    }
+
+    if (def.kind === 'hexagon') {
+      const hd = HEX_DEFAULTS[draft.base === '0.9' ? '1.1' : draft.base];
+      const color = p.color ?? page.color ?? hd.color;
+      const motion = p.motion ?? hd.motion;
+      return (
+        <div className="flex flex-col gap-3" onMouseEnter={() => hintPart(id)} onMouseLeave={clearPartHint}>
+          {header}
+          {field('Color', 'The color of the hexagon’s thick outline.', colorInput(color, (v) => set({ color: v }, 'color'), 'Hexagon color'), () => set({ color: undefined, color2: undefined }, 'color'), p.color !== undefined || p.color2 !== undefined)}
+          {checkbox('Blend into a second color (corner to corner)', !!p.color2, (on) => set({ color: on ? color : p.color, color2: on ? highlight : undefined }, 'color2-on'))}
+          {p.color2 && field('Second color', 'The outline blends from the first color in the top left into this one in the bottom right.', colorInput(p.color2, (v) => set({ color2: v }, 'color2'), 'Second hexagon color'))}
+          {field('Thickness', 'How thick the hexagon’s outline is.', range(p.thickness ?? hd.thickness, 2, 40, 1, (n) => set({ thickness: n }, 'thickness'), ['Thin', 'Thick']), () => set({ thickness: undefined }, 'thickness'), p.thickness !== undefined)}
+          {field('Inside', 'Hollow shows only the outline. Filled colors in the middle. Glass makes the middle look like frosted glass.', segmented<HexFill>([['none', 'Hollow'], ['solid', 'Filled'], ['glass', 'Glass']], p.hexFill ?? hd.hexFill, (v) => set({ hexFill: v }, 'fill')), () => set({ hexFill: undefined, fillColor: undefined }, 'fill'), p.hexFill !== undefined)}
+          {p.hexFill === 'solid' && field('Fill color', 'The color inside the hexagon.', colorInput(p.fillColor ?? color, (v) => set({ fillColor: v }, 'fillColor'), 'Fill color'))}
+          {field('Movement', 'Float: bobs gently up and down (like 1.0). Drift: sways and tilts slowly (like 1.1). Spin: turns in circles. Still: doesn’t move.', segmented<HexMotion>([['float', 'Float'], ['drift', 'Drift'], ['spin', 'Spin'], ['still', 'Still']], motion, (v) => set({ motion: v }, 'motion')), () => set({ motion: undefined, speed: undefined }, 'motion'), p.motion !== undefined || p.speed !== undefined)}
+          {motion !== 'still' && field('Speed', 'How fast the hexagon moves.', range(p.speed ?? 100, 10, 400, 10, (n) => set({ speed: n }, 'speed'), ['Slow', 'Fast']))}
+          {checkbox('Flips around when someone clicks it', p.clickSpin ?? true, (v) => set({ clickSpin: v ? undefined : false }, 'click'))}
+          {followTheme}
+        </div>
+      );
+    }
+
+    const font = p.font ?? page.font;
+    const weights = (draft.tokens.fontWeights?.[font]?.split(';').map(Number)) ?? [100, 200, 300, 400, 500, 600, 700, 800, 900];
+    const textColor = p.color ?? page.color ?? resolved?.text ?? '#000000';
+    return (
+      <div className="flex flex-col gap-3" onMouseEnter={() => hintPart(id)} onMouseLeave={clearPartHint}>
+        {header}
+        {partWords(id)}
+        {def.kind === 'button' && field('Button color', 'The color of the button itself. The words switch to black or white so they stay easy to read.', colorInput(p.background ?? resolved?.accent ?? '#F5C842', (v) => set({ background: v, color: p.color && p.fill !== undefined ? p.color : readableOn(v), fill: p.fill ?? 'solid' }, 'bg'), 'Button color'), () => set({ background: undefined }, 'bg'), p.background !== undefined)}
+        {field('Font', 'The style of the letters. Pick one from the list, or search any Google Font by name or type (like “handwriting”).', (
+          <FontPicker
+            value={font}
+            onChange={(family, w) => {
+              const parts = { ...(draft.tokens.parts ?? {}) };
+              parts[id] = { ...parts[id], font: family };
+              setTokens({ parts, ...withWeights(family, w) }, `${id}-font`);
+            }}
+          />
+        ), () => set({ font: undefined }, 'font'), p.font !== undefined)}
+        {field('Boldness', 'How thick the letters are. Some fonts only come in a few thicknesses.', (
+          <select value={p.weight ?? page.weight} onChange={(e) => set({ weight: Number(e.target.value) }, 'weight')} className={inputCls}>
+            {weights.map((w) => (
+              <option key={w} value={w}>{WEIGHT_NAMES[w] ?? w} ({w})</option>
+            ))}
+          </select>
+        ), () => set({ weight: undefined }, 'weight'), p.weight !== undefined)}
+        <div className="flex gap-4">
+          {checkbox('Italic', p.italic ?? false, (v) => set({ italic: v }, 'italic'))}
+          {checkbox('ALL CAPS', p.caps ?? false, (v) => set({ caps: v }, 'caps'))}
+        </div>
+        {field('Letter style', 'Solid: plain colored letters. Outline: only the edges of the letters. Glass: shiny see-through letters (like 1.2). 2 colors: letters that blend from one color to another.', segmented<FillStyle>([['solid', 'Solid'], ['outline', 'Outline'], ['glass', 'Glass'], ['gradient', '2 colors']], p.fill, (v) => set({ fill: v, color: p.color ?? textColor, color2: v === 'gradient' ? p.color2 ?? highlight : p.color2 }, 'fill')), () => set({ fill: undefined, color: undefined, color2: undefined }, 'fill'), p.fill !== undefined || p.color !== undefined)}
+        {field(p.fill === 'gradient' ? 'First color' : 'Color', p.fill === 'gradient' ? 'The color the letters start with on the left.' : 'The color of the letters.', colorInput(textColor, (v) => set({ color: v }, 'color'), 'Text color'))}
+        {p.fill === 'gradient' && field('Second color', 'The color the letters blend into on the right.', colorInput(p.color2 ?? highlight, (v) => set({ color2: v }, 'color2'), 'Second text color'))}
+        {field('Glow', 'A colored light that shines around the letters. Pick the color, then slide right for a bigger glow. All the way left turns it off.', (
+          <div className="flex items-center gap-2">
+            <input type="color" aria-label="Glow color" value={p.glow ?? highlight} onChange={(e) => set({ glow: e.target.value.toUpperCase(), glowSize: p.glowSize ?? 16 }, 'glow')} className="h-10 w-12 flex-shrink-0 cursor-pointer rounded-lg border border-gray-300 bg-white p-0.5" />
+            <input type="range" min={0} max={60} value={p.glow ? p.glowSize ?? 16 : 0} onChange={(e) => { const n = Number(e.target.value); set(n ? { glow: p.glow ?? highlight, glowSize: n } : { glow: undefined, glowSize: undefined }, 'glowSize'); }} className="flex-1 accent-purple-600" />
+          </div>
+        ), () => set({ glow: undefined, glowSize: undefined }, 'glow'), p.glow !== undefined)}
+        {field('Shadow', 'A dark shadow under the letters that makes them stand out from the background.', range(p.shadow ?? 0, 0, 100, 5, (n) => set({ shadow: n || undefined }, 'shadow'), ['None', 'Strong']), () => set({ shadow: undefined }, 'shadow'), p.shadow !== undefined)}
+        {followTheme}
+      </div>
+    );
+  };
+
+  const PIECES: { id: PieceId; name: string; help: string; from: string }[] = [
+    { id: 'grid', name: 'Background grid', help: 'Thin graph-paper lines behind the top of the homepage that fade away toward the edges.', from: '1.1, 1.2' },
+    { id: 'ring', name: 'Dotted spinning ring', help: 'A circle of little dots that slowly turns around the big hexagon.', from: '1.1' },
+    { id: 'hexGlow', name: 'Glow behind the hexagon', help: 'A soft, blurry patch of light glowing behind the big hexagon.', from: '1.0, 1.1, 1.2' },
+    { id: 'cornerGlows', name: 'Corner glows', help: 'Faint patches of colored light in the corners of the top of the homepage.', from: '1.0' },
+    { id: 'pulse', name: 'Pulsing buttons', help: 'The “Browse Products” and “Shop Now” buttons glow on and off to catch the eye.', from: '1.0' },
+    { id: 'zigzag', name: 'Zigzag review cards', help: 'Every other review card sits a bit higher, so the row looks like a zigzag instead of a straight line.', from: '1.1, 1.2' },
+  ];
+
+  const pieceSettings = (id: PieceId, piece: PieceSettings) => {
+    const set = (patch: PieceSettings, key: string) => setPiece(id, patch, `${id}-${key}`);
+    switch (id) {
+      case 'grid':
+        return (
+          <>
+            {field('Line color', 'The color of the grid lines.', colorInput(piece.color!, (v) => set({ color: v }, 'color'), 'Grid color'))}
+            {field('Strength', 'How easy the grid lines are to see.', range(piece.opacity!, 0, 40, 1, (n) => set({ opacity: n }, 'opacity'), ['Faint', 'Strong']))}
+            {field('Square size', 'How big each square of the grid is.', range(piece.size!, 16, 160, 4, (n) => set({ size: n }, 'size'), ['Small', 'Big']))}
+            {field('Brightest spot', 'Where the grid shows most clearly before it fades out.', segmented<'right' | 'center'>([['right', 'On the right'], ['center', 'In the middle']], piece.focus, (v) => set({ focus: v }, 'focus')))}
+            {field('How far it reaches', 'Slide right to let the grid reach further before it fades away.', range(piece.fade!, 30, 100, 1, (n) => set({ fade: n }, 'fade'), ['Small area', 'Everywhere']))}
+          </>
+        );
+      case 'ring':
+        return (
+          <>
+            {field('Dot color', 'The color of the dots.', colorInput(piece.color!, (v) => set({ color: v }, 'color'), 'Ring color'))}
+            {field('Strength', 'How easy the dots are to see.', range(piece.opacity!, 0, 100, 1, (n) => set({ opacity: n }, 'opacity'), ['Faint', 'Solid']))}
+            {field('Dot length', 'Slide right to turn the dots into longer dashes.', range(piece.dot!, 1, 20, 1, (n) => set({ dot: n }, 'dot'), ['Dots', 'Dashes']))}
+            {field('Space between dots', 'How much empty space there is between each dot.', range(piece.spacing!, 2, 40, 1, (n) => set({ spacing: n }, 'spacing'), ['Close', 'Far apart']))}
+            {field('Turn speed', 'Slide left to spin faster, right to spin slower.', range(piece.speed!, 5, 300, 5, (n) => set({ speed: n }, 'speed'), ['Fast', 'Slow']))}
+          </>
+        );
+      case 'hexGlow':
+        return (
+          <>
+            {field('Size', 'Small sits right behind the hexagon (like 1.0). Big spreads across the right side of the page (like 1.1).', segmented<'small' | 'big'>([['small', 'Small (1.0)'], ['big', 'Big (1.1)']], piece.big ? 'big' : 'small', (v) => set({ big: v === 'big' }, 'big')))}
+            {field('Color', 'The color of the glow.', colorInput(piece.color!, (v) => set({ color: v }, 'color'), 'Glow color'))}
+            {field('Strength', 'How bright the glow is.', range(piece.strength!, 0, 300, 5, (n) => set({ strength: n }, 'strength'), ['Faint', 'Strong']))}
+          </>
+        );
+      case 'cornerGlows':
+        return (
+          <>
+            <p className="text-xs text-gray-500">The color of each of the three glows.</p>
+            <div className="grid grid-cols-3 gap-2">
+              {field('Left', null, colorInput(piece.color!, (v) => set({ color: v }, 'color'), 'Left glow color'))}
+              {field('Top right', null, colorInput(piece.color2!, (v) => set({ color2: v }, 'color2'), 'Top right glow color'))}
+              {field('Bottom', null, colorInput(piece.color3!, (v) => set({ color3: v }, 'color3'), 'Bottom glow color'))}
+            </div>
+            {field('Strength', 'How bright the corner glows are.', range(piece.strength!, 0, 300, 5, (n) => set({ strength: n }, 'strength'), ['Faint', 'Strong']))}
+          </>
+        );
+      case 'pulse':
+        return field('Pulse color', 'The color of the glow that pulses around the buttons.', colorInput(piece.color!, (v) => set({ color: v }, 'color'), 'Pulse color'));
+      case 'zigzag':
+        return field('How far up and down', 'How much higher and lower the cards sit. All the way left makes a straight line.', range(piece.size!, 0, 40, 1, (n) => set({ size: n }, 'size'), ['A little', 'A lot']));
+    }
+  };
+
+  const piecesTab = () => {
+    if (!draft) return null;
+    const pieces = resolvePieces(draft.base, draft.tokens.pieces);
+    return (
+      <div className="flex flex-col gap-2">
+        <p className="text-xs text-gray-500">Extra decorations that each version has, like 1.1’s spinning dots or 1.0’s pulsing buttons. Tick a box to add one to this theme, then tap its name to change how it looks.</p>
+        {PIECES.map(({ id, name, help, from }) => {
+          const piece = pieces[id];
+          const changed = !!draft.tokens.pieces?.[id];
+          const open = piece.on && openPiece === id;
+          return (
+            <div key={id} className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+              <div className="flex items-center gap-3 px-3 py-2">
+                <input type="checkbox" aria-label={`${name} on or off`} checked={!!piece.on} onChange={(e) => { setPiece(id, { on: e.target.checked }, `${id}-on`); if (e.target.checked) setOpenPiece(id); }} className="accent-purple-600 h-5 w-5 flex-shrink-0" />
+                <button type="button" onClick={() => piece.on && setOpenPiece(open ? null : id)} className="flex-1 min-w-0 text-left">
+                  <span className="block text-sm font-semibold text-gray-800">{name} <span className="text-[10px] font-bold text-gray-400 uppercase">from {from}</span></span>
+                  <span className="block text-xs text-gray-500">{help}</span>
+                </button>
+                {piece.on && <span aria-hidden="true" className="text-gray-400">{open ? '▲' : '▼'}</span>}
+              </div>
+              {open && (
+                <div className="flex flex-col gap-3 border-t border-gray-100 bg-gray-50 p-3">
+                  {pieceSettings(id, piece)}
+                  {changed && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const rest = { ...(draft.tokens.pieces ?? {}) };
+                        delete rest[id];
+                        setTokens({ pieces: rest }, `${id}-reset`);
+                      }}
+                      className="w-full border border-gray-300 text-gray-700 rounded-lg py-2 text-sm font-semibold hover:bg-white"
+                    >
+                      ↺ Put this back to how {draft.base} had it
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+        <div className="rounded-xl border border-gray-200 bg-white p-3 flex flex-col gap-3">
+          {toggleRow('Floating color blobs', 'blobs', 'Big blurry spots of color that slowly float around behind everything (from 1.2).')}
+          {resolved?.blobs && (
+            <>
+              {sliderRow('Blob brightness', 'blobOpacity', 'How bright and noticeable the color spots are.', ['Faint', 'Bright'])}
+              {sliderRow('Blob speed', 'blobSpeed', 'How fast the color spots float around.', ['Still', 'Fast'])}
+              {colorRow('Blob 1', 'blob1', 'Color of the first blob')}
+              {colorRow('Blob 2', 'blob2', 'Color of the second blob')}
+              {colorRow('Blob 3', 'blob3', 'Color of the third blob')}
+              {colorRow('Blob 4', 'blob4', 'Color of the fourth blob')}
+            </>
+          )}
+        </div>
+        <div className="rounded-xl border border-gray-200 bg-white p-3">
+          {sliderRow('Grain', 'grain', 'A fine speckled texture over the whole page, like an old photo.', ['None', 'Heavy'])}
+        </div>
+      </div>
+    );
+  };
 
   // ── Screens ───────────────────────────────────────────────────────────────
 
@@ -472,8 +944,8 @@ export default function ThemeManager() {
         ))}
 
         {/* Tabs */}
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1" role="tablist">
-          {(['easy', 'all'] as Tab[]).map((t) => (
+        <div className="grid grid-cols-3 gap-1 rounded-lg bg-gray-100 p-1" role="tablist">
+          {(['easy', 'parts', 'pieces'] as Tab[]).map((t) => (
             <button
               key={t}
               type="button"
@@ -482,16 +954,16 @@ export default function ThemeManager() {
               onClick={() => setTab(t)}
               className={`rounded-md py-1.5 text-sm font-bold ${tab === t ? 'bg-white text-purple-700 shadow-sm' : 'text-gray-600'}`}
             >
-              {t === 'easy' ? 'Easy' : 'All settings'}
+              {t === 'easy' ? 'Easy' : t === 'parts' ? 'Parts' : 'Pieces'}
             </button>
           ))}
         </div>
 
-        {tab === 'easy' ? (
+        {tab === 'easy' && (
           <>
             <div className="flex flex-col gap-2">
               <p className="text-sm font-bold text-gray-800">Pick a look</p>
-              <p className="text-xs text-gray-500 -mt-1">Changes all the colors at once. Fonts and shapes stay.</p>
+              <p className="text-xs text-gray-500 -mt-1">Tap one to change all the colors at once. Fonts and shapes stay the same.</p>
               <div className="grid grid-cols-2 gap-1.5">
                 {THEME_PRESETS.map((p) => (
                   <button
@@ -526,16 +998,16 @@ export default function ThemeManager() {
 
             <div className="flex flex-col gap-3">
               <p className="text-sm font-bold text-gray-800">Fine-tune</p>
-              {colorRow('Background', 'background', 'The page behind everything')}
-              {colorRow('Boxes', 'surface', 'Behind products, reviews and names')}
-              {colorRow('Text', 'text', 'Headings and main writing')}
-              {colorRow('Buttons', 'accent', 'Main buttons. Button text adjusts itself.', (v) => ({ accentText: readableOn(v) }))}
-              {fontRow('Font', ['fontHeading', 'fontBody'], 'Used for headings and text')}
+              {colorRow('Background', 'background', 'The main color behind the whole page.')}
+              {colorRow('Boxes', 'surface', 'The color of cards and boxes, like product cards, review cards and waiting-list rows.')}
+              {colorRow('Text', 'text', 'The color of titles and most of the writing.')}
+              {colorRow('Buttons', 'accent', 'The color of the main buttons. The words on them switch to black or white automatically.', (v) => ({ accentText: readableOn(v) }))}
+              {fontRow('Font', ['fontHeading', 'fontBody'], 'The letter style for titles and writing.')}
               <div className="flex flex-col gap-1 text-sm text-gray-800" {...hint('radius')}>
                 <div className="flex items-center gap-2">
                   <span className="flex-1">
                     <span className="block font-semibold">Corners</span>
-                    <span className="block text-xs text-gray-500">How round boxes and buttons are</span>
+                    <span className="block text-xs text-gray-500">Slide right for rounder corners on boxes and buttons.</span>
                   </span>
                   {resetLink('radius', 'buttonRadius')}
                 </div>
@@ -556,7 +1028,7 @@ export default function ThemeManager() {
                 <div className="flex items-center gap-2">
                   <span className="flex-1">
                     <span className="block font-semibold">Glass</span>
-                    <span className="block text-xs text-gray-500">Solid boxes, or frosted glass you can see through</span>
+                    <span className="block text-xs text-gray-500">Slide right to turn boxes into frosted glass you can see through.</span>
                   </span>
                   {resetLink('surfaceOpacity', 'blur')}
                 </div>
@@ -573,13 +1045,63 @@ export default function ThemeManager() {
                 />
                 <div className="flex justify-between text-[11px] text-gray-500"><span>Solid</span><span>See-through</span></div>
               </div>
-              {toggleRow('Floating color blobs', 'blobs', 'Soft moving lights in the background')}
+              {toggleRow('Floating color blobs', 'blobs', 'Big blurry spots of color that slowly float around behind everything.')}
             </div>
           </>
-        ) : (
+        )}
+
+        {tab === 'easy' && <p className="-mt-1 text-xs text-gray-500">The quickest way to change the whole look: pick ready-made colors or tweak the basics.</p>}
+        {tab === 'parts' && !selectedPart && <p className="-mt-1 text-xs text-gray-500">Change one thing at a time, like just the “3D” title or just the review cards. Click something on the page, or pick it from the list.</p>}
+
+        {tab === 'parts' && (selectedPart ? partEditor(selectedPart) : (
           <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={() => setPicking(!picking)}
+              className={`w-full rounded-lg py-2.5 text-sm font-bold ${picking ? 'bg-pink-500 text-white animate-pulse' : 'bg-purple-600 text-white hover:bg-purple-700'}`}
+            >
+              {picking ? '👆 Now click the thing you want to change (Esc to stop)' : '🎯 Click something on the page to change it'}
+            </button>
+            {Array.from(new Set(PART_DEFS.map((d) => d.area))).map((area) => (
+              <div key={area} className="flex flex-col gap-1">
+                <button
+                  type="button"
+                  onClick={() => setOpenArea(openArea === area ? null : area)}
+                  aria-expanded={openArea === area}
+                  className="mt-1 flex items-center justify-between rounded-lg bg-gray-100 px-3 py-2 text-left text-xs font-bold uppercase tracking-wide text-gray-600 hover:bg-gray-200"
+                >
+                  <span>
+                    {area}
+                    {PART_DEFS.some((d) => d.area === area && draft.tokens.parts?.[d.id]) && <span className="ml-2 text-purple-600">●</span>}
+                  </span>
+                  <span aria-hidden="true">{openArea === area ? '▲' : '▼'}</span>
+                </button>
+                {openArea === area && PART_DEFS.filter((d) => d.area === area).map((d) => {
+                  const partChanged = !!draft.tokens.parts?.[d.id];
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => { clearPartHint(); setSelectedPart(d.id); }}
+                      onMouseEnter={() => hintPart(d.id)}
+                      onMouseLeave={clearPartHint}
+                      className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-left hover:border-purple-400 hover:bg-purple-50"
+                    >
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-sm font-semibold text-gray-800">{d.label}</span>
+                        <span className="block text-xs text-gray-500">{d.help}</span>
+                      </span>
+                      {partChanged && <span className="flex-shrink-0 rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-bold text-purple-700">CHANGED</span>}
+                      <span aria-hidden="true" className="text-gray-400">›</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+            <p className="mt-1 text-xs font-bold uppercase tracking-wide text-gray-500">Whole site</p>
+            <p className="-mt-1 text-xs text-gray-500">Settings that change every page at once. Anything you changed above keeps its own look.</p>
             <Section title="Colors" hint="Every color on the page" open={openSection === 'Colors'} onToggle={() => toggleSection('Colors')}>
-              {colorRow('Background', 'background', 'The page behind everything')}
+              {colorRow('Background', 'background', 'The main color behind the whole page.')}
               <label className="flex items-center gap-3 text-sm text-gray-800" {...hint('background2')}>
                 <input
                   type="checkbox"
@@ -593,45 +1115,47 @@ export default function ThemeManager() {
                 </span>
                 {resetLink('background2')}
               </label>
-              {!!resolved.background2 && colorRow('Second background color', 'background2', 'Bottom of the fade')}
-              {colorRow('Header and footer', 'header', 'Bar at the top (once you scroll) and bottom')}
-              {colorRow('Boxes', 'surface', 'Behind products, reviews and names')}
-              {colorRow('Text', 'text', 'Headings and main writing')}
-              {colorRow('Faded text', 'textDim', 'Less important writing, like dates')}
-              {colorRow('Buttons', 'accent', 'Main buttons')}
-              {colorRow('Button text', 'accentText', 'Writing on the main buttons')}
-              {colorRow('Highlights', 'highlight', 'Price tags, badges and links')}
-              {colorRow('Borders', 'border', 'Lines around boxes and the menu')}
+              {!!resolved.background2 && colorRow('Second background color', 'background2', 'The page fades into this color toward the bottom.')}
+              {colorRow('Header and footer', 'header', 'The top bar (after you scroll) and the bottom bar.')}
+              {colorRow('Boxes', 'surface', 'The color of cards and boxes, like product cards, review cards and waiting-list rows.')}
+              {colorRow('Text', 'text', 'The color of titles and most of the writing.')}
+              {colorRow('Faded text', 'textDim', 'Lighter writing for less important things, like descriptions and small notes.')}
+              {colorRow('Buttons', 'accent', 'The color of the main buttons.')}
+              {colorRow('Button text', 'accentText', 'The color of the words on the main buttons.')}
+              {colorRow('Highlights', 'highlight', 'An extra color for small eye-catching things like price tags, badges and links.')}
+              {colorRow('Borders', 'border', 'The thin lines around boxes and the menu.')}
             </Section>
             <Section title="Fonts" hint="Letter styles and size" open={openSection === 'Fonts'} onToggle={() => toggleSection('Fonts')}>
-              {fontRow('Headings', ['fontHeading'], 'Big titles')}
-              {fontRow('Text', ['fontBody'], 'Everything else')}
-              {fontRow('Small labels', ['fontMono'], 'Tiny tags like names and the menu')}
-              {sliderRow('Size', 'textSize', 'Makes text and spacing bigger or smaller', ['Smaller', 'Bigger'])}
+              {fontRow('Headings', ['fontHeading'], 'The letter style for big titles.')}
+              {fontRow('Text', ['fontBody'], 'The letter style for normal writing.')}
+              {fontRow('Small labels', ['fontMono'], 'The letter style for small labels and tags.')}
+              {sliderRow('Size', 'textSize', 'Makes all the writing (and the space around it) bigger or smaller.', ['Smaller', 'Bigger'])}
             </Section>
-            <Section title="See-through & effects" hint="Glass, grain and background blobs" open={openSection === 'Effects'} onToggle={() => toggleSection('Effects')}>
-              {sliderRow('Boxes', 'surfaceOpacity', 'How solid the boxes are', ['See-through', 'Solid'])}
-              {sliderRow('Header and footer', 'headerOpacity', 'How solid the top and bottom bars are', ['See-through', 'Solid'])}
-              {sliderRow('Borders', 'borderOpacity', 'How strong the lines around boxes are', ['Invisible', 'Strong'])}
-              {sliderRow('Frosted glass', 'blur', 'Blurs what shows through boxes and the header', ['Clear', 'Very frosted'])}
-              {sliderRow('Grain', 'grain', 'A light film-grain texture over the page', ['None', 'Heavy'])}
-              {toggleRow('Floating color blobs', 'blobs', 'Soft moving lights in the background')}
-              {resolved.blobs && (
-                <>
-                  {sliderRow('Blob brightness', 'blobOpacity', 'How bright the blobs glow', ['Faint', 'Bright'])}
-                  {sliderRow('Blob speed', 'blobSpeed', 'How fast they drift', ['Still', 'Fast'])}
-                  {colorRow('Blob 1', 'blob1', 'Color of the first blob')}
-                  {colorRow('Blob 2', 'blob2', 'Color of the second blob')}
-                  {colorRow('Blob 3', 'blob3', 'Color of the third blob')}
-                  {colorRow('Blob 4', 'blob4', 'Color of the fourth blob')}
-                </>
-              )}
+            <Section title="See-through" hint="Glass, frosted blur and solidness" open={openSection === 'Effects'} onToggle={() => toggleSection('Effects')}>
+              {sliderRow('Boxes', 'surfaceOpacity', 'Slide left to let the page show through cards and boxes, right to make them solid.', ['See-through', 'Solid'])}
+              {sliderRow('Header and footer', 'headerOpacity', 'Slide left to let the page show through the top and bottom bars.', ['See-through', 'Solid'])}
+              {sliderRow('Borders', 'borderOpacity', 'How strong or faint the lines around boxes are.', ['Invisible', 'Strong'])}
+              {sliderRow('Frosted glass', 'blur', 'Blurs whatever shows through see-through boxes and bars, like frosted glass.', ['Clear', 'Very frosted'])}
+            </Section>
+            <Section title="Words" hint="Change what any fixed text on the site says" open={openSection === 'Words'} onToggle={() => toggleSection('Words')}>
+              <p className="text-xs text-gray-500">Every fixed bit of writing on the site. Product names, prices and descriptions aren’t changed here. Clear a box to go back to the original words.</p>
+              {Array.from(new Set(WORD_DEFS.map((d) => d.area))).map((area) => (
+                <div key={area} className="flex flex-col gap-2">
+                  <p className="mt-1 text-xs font-bold uppercase tracking-wide text-gray-500">{area}</p>
+                  {WORD_DEFS.filter((d) => d.area === area).map(wordInput)}
+                </div>
+              ))}
             </Section>
             <Section title="Shape" hint="Corners and borders" open={openSection === 'Shape'} onToggle={() => toggleSection('Shape')}>
-              {sliderRow('Box corners', 'radius', 'How round the boxes are', ['Square', 'Round'])}
-              {sliderRow('Button corners', 'buttonRadius', 'How round buttons and tags are (far right = pill)', ['Square', 'Pill'])}
-              {sliderRow('Box borders', 'borderWidth', 'How thick the line around boxes is', ['None', 'Thick'])}
+              {sliderRow('Box corners', 'radius', 'Slide right for rounder corners on cards and boxes.', ['Square', 'Round'])}
+              {sliderRow('Button corners', 'buttonRadius', 'Slide right for rounder buttons. All the way right makes them fully rounded at the ends.', ['Square', 'Pill'])}
+              {sliderRow('Box borders', 'borderWidth', 'How thick the line around cards and boxes is. All the way left removes it.', ['None', 'Thick'])}
             </Section>
+          </div>
+        ))}
+
+        {tab === 'pieces' && piecesTab()}
+
             {!draft.builtin && (
               <label className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800">
                 <input type="checkbox" checked={!!draft.hidden} onChange={(e) => commit({ ...draft, hidden: e.target.checked }, 'hidden')} className="accent-purple-600 h-5 w-5" />
@@ -641,8 +1165,7 @@ export default function ThemeManager() {
                 </span>
               </label>
             )}
-          </div>
-        )}
+
 
         {error && <p className="text-sm font-semibold text-red-600">{error}</p>}
 

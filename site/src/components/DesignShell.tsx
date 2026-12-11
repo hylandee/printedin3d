@@ -12,6 +12,8 @@ import {
   googleFontsHref,
 } from '@/lib/themes';
 import { initThemeStore, setSelectedVersion, useThemeState } from '@/lib/themeStore';
+import { PartStyle, PieceId, PieceSettings, resolvePieces } from '@/lib/themeParts';
+import { wordFor } from '@/lib/themeWords';
 
 type Design = 'new' | 'old';
 /** A theme's version number, e.g. '1.2' or an admin-made '1.3'. */
@@ -27,6 +29,12 @@ interface DesignContextValue {
   themeClass: string;
   /** Themes visitors can pick from. */
   themes: ThemeRecord[];
+  /** The shown theme's per-element settings (only changed ones). */
+  parts: Record<string, PartStyle>;
+  /** The shown theme's decorations (grid, ring, glows...), defaults filled in. */
+  pieces: Record<PieceId, PieceSettings>;
+  /** The shown theme's changed words, by id. */
+  words: Record<string, string>;
   setVersion: (v: DesignVersion) => void;
 }
 
@@ -36,6 +44,9 @@ const DesignContext = createContext<DesignContextValue>({
   base: '1.2',
   themeClass: 'home-dark home-glass',
   themes: BUILTIN_THEMES,
+  parts: {},
+  pieces: resolvePieces('1.2'),
+  words: {},
   setVersion: () => {},
 });
 
@@ -513,6 +524,9 @@ export default function DesignShell({ children }: DesignShellProps) {
         base,
         themeClass,
         themes: themes.filter((t) => !t.hidden),
+        parts: active.tokens.parts ?? {},
+        pieces: resolvePieces(base, active.tokens.pieces),
+        words: active.tokens.words ?? {},
         setVersion: setSelectedVersion,
       }}
     >
@@ -525,4 +539,10 @@ export default function DesignShell({ children }: DesignShellProps) {
       </div>
     </DesignContext.Provider>
   );
+}
+
+/** Returns w(id): the shown theme's words for that id, or the original words. */
+export function useWords(): (id: string) => string {
+  const { words } = useDesign();
+  return (id: string) => wordFor(words, id);
 }

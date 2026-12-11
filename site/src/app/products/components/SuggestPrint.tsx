@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useWords } from '@/components/DesignShell';
 import { suggestionService } from '@/lib/services/suggestionService';
 import { containsNaughtyWord } from '@/lib/supabase/client';
 
@@ -8,6 +9,7 @@ const MAX_LENGTH = 500;
 
 export default function SuggestPrint() {
   const [open, setOpen] = useState(false);
+  const w = useWords();
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -49,9 +51,10 @@ export default function SuggestPrint() {
         <button
           type="button"
           onClick={() => setOpen(true)}
+          data-part="products.suggest"
           className="text-sm font-semibold rounded-full border border-current px-4 py-2 opacity-80 hover:opacity-100 transition-opacity"
         >
-          Suggest a print
+          {w('products.suggest')}
         </button>
       </div>
 

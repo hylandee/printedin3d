@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { containsNaughtyWord } from '@/lib/supabase/client';
 import { reviewService, UserReview, REVIEWS_CHANGED_EVENT } from '@/lib/services/reviewService';
-import { useDesign } from '@/components/DesignShell';
+import { useDesign, useWords } from '@/components/DesignShell';
 import { createClient } from '@/lib/supabase/client';
 
 const BASE_SHOP_ITEMS = ['Small Hexagon', 'Large Hexagon', 'Shifting Cube'];
@@ -67,12 +67,12 @@ const STAR_PATH = 'M10 1.5l2.6 5.3 5.9.9-4.25 4.15 1 5.85L10 14.9l-5.25 2.8 1-5.
 function Stars({ rating = 5 }: { rating?: number }) {
   const safe = Math.min(5, Math.max(1, Math.round(rating)));
   return (
-    <div className="flex gap-0.5 mb-3" aria-label={`${safe} out of 5 stars`}>
+    <div data-part="reviews.stars" className="flex gap-0.5 mb-3" aria-label={`${safe} out of 5 stars`}>
       {[0, 1, 2, 3, 4].map((i) => (
         <svg
           key={i}
           viewBox="0 0 20 20"
-          className="w-4 h-4"
+          className={`w-4 h-4 ${i < safe ? 'star-on' : 'star-off'}`}
           style={{ color: i < safe ? '#FACC15' : '#D1D5DB' }}
           fill="currentColor"
           aria-hidden="true"
@@ -116,14 +116,15 @@ function StarPicker({ value, onChange }: { value: number; onChange: (n: number) 
 }
 
 function ReviewCard({ review }: { review: Review }) {
+  const w = useWords();
   return (
-    <div className="review-card flex-shrink-0 w-72 mx-3 p-6">
+    <div data-part="reviews.card" className="review-card flex-shrink-0 w-72 mx-3 p-6">
       <Stars rating={review.rating ?? 5} />
-      <p className="text-xl font-semibold tracking-tight leading-snug mb-4 break-words">&ldquo;{review.text}&rdquo;</p>
-      <p className="h-mono text-xs opacity-60">— {review.name}</p>
-      {review.item && <p className="h-mono text-[11px] opacity-50 mt-1">{review.item}</p>}
+      <p data-part="reviews.text" className="text-xl font-semibold tracking-tight leading-snug mb-4 break-words">&ldquo;{review.text}&rdquo;</p>
+      <p data-part="reviews.name" className="h-mono text-xs opacity-60">— {review.name}</p>
+      {review.item && <p data-part="reviews.name" className="h-mono text-[11px] opacity-50 mt-1">{review.item}</p>}
       {review.unverified && (
-        <p className="h-mono text-[11px] mt-1 italic opacity-70">unverified purchase</p>
+        <p data-part="reviews.name" className="h-mono text-[11px] mt-1 italic opacity-70">{w('reviews.unverified')}</p>
       )}
     </div>
   );
@@ -254,7 +255,9 @@ function ReviewModal({ onClose, themeClass }: { onClose: () => void; themeClass:
 }
 
 export default function ReviewsMarquee() {
-  const { themeClass } = useDesign();
+  const { themeClass, pieces } = useDesign();
+  const zigzag = pieces.zigzag;
+  const w = useWords();
   const [userReviews, setUserReviews] = useState<UserReview[]>([]);
   // null until the on/off setting has loaded; nothing renders until then.
   const [enabled, setEnabled] = useState<boolean | null>(null);
@@ -328,14 +331,17 @@ export default function ReviewsMarquee() {
           animation-play-state: paused;
         }
       `}</style>
-      <div className="reviews-track">
+      <div
+        className={`reviews-track ${zigzag.on ? 'reviews-zigzag' : ''}`}
+        style={zigzag.on ? ({ '--pi3d-zigzag': `${zigzag.size ?? 8}px` } as React.CSSProperties) : undefined}
+      >
         {trackItems.map((review, idx) => (
           <ReviewCard key={`${review.name}-${idx}`} review={review} />
         ))}
       </div>
       <div className="flex justify-center mt-12 px-5">
-        <button type="button" className="btn-yellow text-sm" onClick={() => setOpen(true)}>
-          Leave a review
+        <button type="button" data-part="reviews.button" className="btn-yellow text-sm" onClick={() => setOpen(true)}>
+          {w('reviews.button')}
         </button>
       </div>
       {mounted && open && <ReviewModal onClose={() => setOpen(false)} themeClass={themeClass} />}

@@ -2,12 +2,16 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useDesign } from '@/components/DesignShell';
+import { useDesign, useWords } from '@/components/DesignShell';
+import { HEX_DEFAULTS, MOTION_SECONDS, pieceDefaults, rgba } from '@/lib/themeParts';
 
 
 export default function HeroSection() {
-  const { design } = useDesign();
+  const { design, base, parts, pieces } = useDesign();
+  const w = useWords();
   const isOld = design === 'old';
+  const hex = parts['hero.hexagon'] ?? {};
+  const hexDefaults = HEX_DEFAULTS[base === '0.9' ? '1.1' : base];
   const headlineRef = useRef<HTMLHeadingElement>(null);
   const subRef = useRef<HTMLParagraphElement>(null);
   const ctaRef = useRef<HTMLDivElement>(null);
@@ -31,43 +35,85 @@ export default function HeroSection() {
   }, []);
 
   const handleHexClick = () => {
-    if (spinning) return;
+    if (spinning || hex.clickSpin === false) return;
     setSpinning(true);
     setTimeout(() => setSpinning(false), 700);
   };
 
+  // ── Decorations ("pieces"), drawn from the theme's settings ───────────────
+  const { grid, ring, cornerGlows, hexGlow, pulse } = pieces;
+  const gridDefaults = pieceDefaults(base).grid;
+  // 1.1's grid follows the theme's border color unless the grid is recolored
+  const gridLine = base === '1.1' && grid.color === gridDefaults.color && grid.opacity === gridDefaults.opacity
+    ? 'var(--h-line)'
+    : rgba(grid.color ?? '#FFFFFF', grid.opacity ?? 10);
+  const gridMask = grid.focus === 'center'
+    ? `radial-gradient(70% 60% at 50% 45%, #000 20%, transparent ${grid.fade}%)`
+    : `radial-gradient(ellipse 80% 70% at 70% 45%, #000 0%, transparent ${grid.fade}%)`;
+  const glowStrength = (hexGlow.strength ?? 100) / 100;
+  const cornerStrength = (cornerGlows.strength ?? 100) / 100;
+  const cornerBackground = cornerGlows.on
+    ? `radial-gradient(circle at 20% 50%, ${rgba(cornerGlows.color!, 6 * cornerStrength)} 0%, transparent 50%), radial-gradient(circle at 80% 20%, ${rgba(cornerGlows.color2!, 6 * cornerStrength)} 0%, transparent 50%), radial-gradient(circle at 60% 80%, ${rgba(cornerGlows.color3!, 6 * cornerStrength)} 0%, transparent 40%)`
+    : undefined;
+
+  // ── Main hexagon settings ─────────────────────────────────────────────────
+  let motionStyle: React.CSSProperties | undefined;
+  if (hex.motion !== undefined || hex.speed !== undefined) {
+    const motion = hex.motion ?? hexDefaults.motion;
+    const speed = (hex.speed ?? 100) / 100;
+    const secs = MOTION_SECONDS[motion] / speed;
+    motionStyle = motion === 'still'
+      ? { animation: 'none' }
+      : { animation: motion === 'float' ? `float ${secs}s ease-in-out infinite` : motion === 'drift' ? `hexDrift ${secs}s cubic-bezier(0.45, 0, 0.55, 1) infinite` : `hexSpin ${secs}s linear infinite` };
+  }
+  const hexStroke: React.CSSProperties = {};
+  if (hex.color || hex.color2) hexStroke.stroke = hex.color2 ? 'url(#pi3d-hex-gradient)' : hex.color;
+  if (hex.thickness) hexStroke.strokeWidth = hex.thickness;
+  if (hex.hexFill === 'solid') hexStroke.fill = hex.fillColor ?? hex.color ?? hexDefaults.color;
+  if (hex.hexFill === 'glass') hexStroke.fill = 'rgba(255, 255, 255, 0.14)';
+
   return (
     <section
-      className={`relative min-h-screen flex flex-col justify-center overflow-hidden pt-20 ${isOld ? 'hex-pattern' : ''}`}
+      className="relative min-h-screen flex flex-col justify-center overflow-hidden pt-20"
+      style={cornerBackground ? { backgroundImage: cornerBackground } : undefined}
     >
-      {isOld ? (
+      {cornerGlows.on && (
         <>
           <div
             className="absolute top-20 left-[-10%] w-[500px] h-[500px] rounded-full opacity-30 pointer-events-none"
             style={{
-              background: 'radial-gradient(circle, rgba(123,94,167,0.15) 0%, transparent 70%)',
+              background: `radial-gradient(circle, ${rgba(cornerGlows.color!, 15 * cornerStrength)} 0%, transparent 70%)`,
               filter: 'blur(40px)',
             }}
           />
           <div
             className="absolute bottom-10 right-[-5%] w-[400px] h-[400px] rounded-full opacity-30 pointer-events-none"
             style={{
-              background: 'radial-gradient(circle, rgba(74,144,217,0.15) 0%, transparent 70%)',
+              background: `radial-gradient(circle, ${rgba(cornerGlows.color2!, 15 * cornerStrength)} 0%, transparent 70%)`,
               filter: 'blur(40px)',
             }}
           />
         </>
-      ) : (
-        <>
-          <div className="hero-grid absolute inset-0 pointer-events-none" />
-          <div
-            className="absolute top-1/4 right-[-10%] w-[640px] h-[640px] rounded-full pointer-events-none"
-            style={{
-              background: 'radial-gradient(circle, rgba(123,94,167,0.38) 0%, rgba(123,94,167,0.08) 45%, transparent 70%)',
-              filter: 'blur(30px)',
-            }}
-          />
-        </>
+      )}
+      {grid.on && (
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            backgroundImage: `linear-gradient(${gridLine} 1px, transparent 1px), linear-gradient(90deg, ${gridLine} 1px, transparent 1px)`,
+            backgroundSize: `${grid.size}px ${grid.size}px`,
+            WebkitMaskImage: gridMask,
+            maskImage: gridMask,
+          }}
+        />
+      )}
+      {hexGlow.on && hexGlow.big && (
+        <div
+          className="absolute top-1/4 right-[-10%] w-[640px] h-[640px] rounded-full pointer-events-none"
+          style={{
+            background: `radial-gradient(circle, ${rgba(hexGlow.color!, 38 * glowStrength)} 0%, ${rgba(hexGlow.color!, 8 * glowStrength)} 45%, transparent 70%)`,
+            filter: 'blur(30px)',
+          }}
+        />
       )}
       <div className="max-w-7xl mx-auto px-5 md:px-8 w-full py-16 md:py-24 relative">
         <div className={`grid grid-cols-1 gap-12 items-center ${isOld ? 'lg:grid-cols-2' : 'lg:grid-cols-12 lg:gap-16'}`}>
@@ -77,49 +123,57 @@ export default function HeroSection() {
             {/* Headline */}
             {isOld ? (
               <h1 ref={headlineRef} className="text-hero text-hex-dark font-bold">
-                3D
+                <span data-part="hero.title1">{w('hero.title1')}</span>
                 <br />
                 <em
+                  data-part="hero.title2"
                   className="not-italic"
                   style={{ color: 'var(--color-purple)', fontStyle: 'normal' }}
                 >
-                  Things
+                  {w('hero.title2')}
                 </em>
               </h1>
             ) : (
               <h1 ref={headlineRef} className="hero-title text-hex-dark">
-                3D
+                <span data-part="hero.title1">{w('hero.title1')}</span>
                 <br />
-                <span className="outline">Things</span>
+                <span data-part="hero.title2" className="outline">{w('hero.title2')}</span>
               </h1>
             )}
-
-            {/* Sub */}
-            {/* removed description */}
 
             {/* CTAs */}
             {isOld ? (
               <>
                 <div ref={ctaRef} className="flex flex-wrap items-center gap-4">
-                  <Link href="/products" className="btn-yellow pulse-glow text-base px-8 py-4">
-                    Browse Products
+                  <Link
+                    href="/products"
+                    data-part="hero.button"
+                    className={`btn-yellow text-base px-8 py-4 ${pulse.on ? 'pi3d-pulse' : ''}`}
+                    style={pulse.on ? ({ '--pi3d-pulse': pulse.color } as React.CSSProperties) : undefined}
+                  >
+                    {w('hero.button')}
                   </Link>
                 </div>
                 <div className="flex flex-wrap gap-6 pt-2">
                   <div className="flex flex-col gap-0.5">
-                    <span className="font-display text-2xl font-bold text-hex-dark">
-                      Made by Silas
+                    <span data-part="hero.madeBy" className="font-display text-2xl font-bold text-hex-dark">
+                      {w('hero.madeBy')}
                     </span>
                   </div>
                 </div>
               </>
             ) : (
               <div ref={ctaRef} className="flex flex-wrap items-center gap-6">
-                <Link href="/products" className="btn-yellow text-base px-8 py-4">
-                  Browse Products
+                <Link
+                  href="/products"
+                  data-part="hero.button"
+                  className={`btn-yellow text-base px-8 py-4 ${pulse.on ? 'pi3d-pulse' : ''}`}
+                  style={pulse.on ? ({ '--pi3d-pulse': pulse.color } as React.CSSProperties) : undefined}
+                >
+                  {w('hero.button')}
                 </Link>
-                <span className="h-mono text-sm text-hex-dark">
-                  Made by Silas
+                <span data-part="hero.madeBy" className="h-mono text-sm text-hex-dark">
+                  {w('hero.madeBy')}
                 </span>
               </div>
             )}
@@ -130,17 +184,19 @@ export default function HeroSection() {
             ref={imgRef}
             className={`flex items-center justify-center relative ${isOld ? '' : 'hero-hex-col lg:col-span-5'}`}
           >
-            {isOld && (
+            {hexGlow.on && !hexGlow.big && (
               <div
                 className="absolute inset-0 rounded-full opacity-20 pointer-events-none"
                 style={{
-                  background: 'radial-gradient(circle, rgba(123,94,167,0.35) 0%, transparent 65%)',
+                  background: `radial-gradient(circle, ${rgba(hexGlow.color!, 35 * glowStrength)} 0%, transparent 65%)`,
                   filter: 'blur(30px)',
                 }}
               />
             )}
             <div
-              className={`relative cursor-pointer ${isOld ? 'float-anim' : 'hex-drift'}`}
+              data-part="hero.hexagon"
+              className={`relative ${hex.clickSpin === false ? '' : 'cursor-pointer'} ${isOld ? 'float-anim' : 'hex-drift'} ${motionStyle ? 'pi3d-anim' : ''}`}
+              style={motionStyle}
               onClick={handleHexClick}
             >
               <svg
@@ -151,14 +207,22 @@ export default function HeroSection() {
                 xmlns="http://www.w3.org/2000/svg"
                 className={`w-full max-w-xs md:max-w-sm lg:max-w-md transition-transform duration-700 ease-in-out ${spinning ? 'rotate-180' : 'rotate-0'}`}
               >
-                {!isOld && (
-                  <g className="hex-ring" style={{ transformOrigin: '210px 210px' }}>
+                {hex.color2 && (
+                  <defs>
+                    <linearGradient id="pi3d-hex-gradient" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%" stopColor={hex.color ?? hexDefaults.color} />
+                      <stop offset="100%" stopColor={hex.color2} />
+                    </linearGradient>
+                  </defs>
+                )}
+                {ring.on && (
+                  <g className="pi3d-anim" style={{ transformOrigin: '210px 210px', animation: `hexSpin ${ring.speed}s linear infinite` }}>
                     <polygon
                       points="210,6 404,108 404,312 210,414 16,312 16,108"
                       fill="none"
-                      stroke="rgba(237,232,247,0.18)"
+                      stroke={rgba(ring.color!, ring.opacity!)}
                       strokeWidth="1.5"
-                      strokeDasharray="3 9"
+                      strokeDasharray={`${ring.dot} ${ring.spacing}`}
                       strokeLinejoin="round"
                     />
                   </g>
@@ -169,6 +233,7 @@ export default function HeroSection() {
                   stroke="#7B5EA7"
                   strokeWidth="18"
                   strokeLinejoin="round"
+                  style={hexStroke}
                 />
               </svg>
             </div>

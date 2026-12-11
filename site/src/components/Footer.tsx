@@ -1,9 +1,13 @@
+'use client';
+
 import React from 'react';
 import Link from 'next/link';
+import { useWords } from '@/components/DesignShell';
 
 export default function Footer() {
+  const w = useWords();
   return (
-    <footer className="border-t border-hex-border bg-hex-bg py-10 px-5 md:px-8">
+    <footer data-part="footer.bar" className="border-t border-hex-border bg-hex-bg py-10 px-5 md:px-8">
       <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-6">
         {/* Logo + name */}
         <Link href="/homepage" className="flex items-center gap-2">
@@ -14,6 +18,7 @@ export default function Footer() {
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
             className="flex-shrink-0"
+            data-part="footer.logo"
           >
             <polygon
               points="18,3 32,10.5 32,25.5 18,33 4,25.5 4,10.5"
@@ -22,8 +27,8 @@ export default function Footer() {
               strokeWidth="2.5"
             />
           </svg>
-          <span className="font-display font-bold text-base text-hex-dark">
-            Printed In 3D
+          <span data-part="footer.name" className="font-display font-bold text-base text-hex-dark">
+            {w('footer.name')}
           </span>
         </Link>
 
@@ -31,27 +36,30 @@ export default function Footer() {
         <nav className="flex items-center gap-6">
           <Link
             href="/homepage"
+            data-part="footer.link"
             className="text-sm font-medium text-hex-muted hover:text-hex-dark transition-colors"
           >
-            Home
+            {w('nav.home')}
           </Link>
           <Link
             href="/products"
+            data-part="footer.link"
             className="text-sm font-medium text-hex-muted hover:text-hex-dark transition-colors"
           >
-            Products
+            {w('nav.products')}
           </Link>
           <a
             href="#waitlist"
+            data-part="footer.link"
             className="text-sm font-medium text-hex-muted hover:text-hex-dark transition-colors"
           >
-            Waiting List
+            {w('footer.waitlist')}
           </a>
         </nav>
 
         {/* Copyright */}
-        <p className="text-xs font-medium text-hex-muted">
-          © 2026 Printed In 3D · Privacy · Terms
+        <p data-part="footer.copy" className="text-xs font-medium text-hex-muted">
+          {w('footer.copy')}
         </p>
       </div>
     </footer>

@@ -1025,7 +1025,7 @@ export default function SecretDot() {
         className="fixed bottom-3 right-3 w-2 h-2 rounded-full bg-gray-300 opacity-10 hover:opacity-15 transition-opacity z-50 cursor-default"
       />
 
-      {/* Choice modal: Enter Code or Go to Smolt */}
+      {/* Choice modal: Sign in or Go to Smolt */}
       {showChoice && !showPrompt && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40"
@@ -1040,7 +1040,7 @@ export default function SecretDot() {
               onClick={() => { setShowPrompt(true); setShowChoice(false); }}
               className="w-full bg-purple-600 hover:bg-purple-700 text-white rounded-lg py-2 text-sm font-medium transition-colors"
             >
-              Enter Code
+              Sign in
             </button>
             <button
               onClick={() => {
