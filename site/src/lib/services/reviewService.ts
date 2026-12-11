@@ -13,11 +13,54 @@ export interface UserReview {
 }
 
 const ROW_ID = 'user_reviews';
+const ENABLED_ROW_ID = 'reviews_enabled';
 const MAX_REVIEWS = 200;
 
 export const REVIEWS_CHANGED_EVENT = 'user-reviews-changed';
 
 export const reviewService = {
+  /** Whether the reviews section shows on the homepage. A missing setting row
+   * means on (the original behaviour); a failed read means off, so a network
+   * error never shows reviews that were switched off. */
+  async isEnabled(): Promise<boolean> {
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase
+        .from('product_states')
+        .select('values')
+        .eq('id', ENABLED_ROW_ID)
+        .maybeSingle();
+      if (error) return false;
+      return data?.values?.[0] !== 'off';
+    } catch {
+      return false;
+    }
+  },
+
+  /** Admin only (enforced by RLS on product_states). */
+  async setEnabled(enabled: boolean): Promise<boolean> {
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from('product_states')
+        .upsert({
+          id: ENABLED_ROW_ID,
+          values: [enabled ? 'on' : 'off'],
+          updated_at: new Date().toISOString(),
+        });
+      if (error) {
+        console.error('Error saving reviews setting:', error.message);
+        return false;
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(REVIEWS_CHANGED_EVENT));
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
   async getAll(): Promise<UserReview[]> {
     try {
       const supabase = createClient();

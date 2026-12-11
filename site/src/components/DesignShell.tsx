@@ -1,19 +1,41 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
+import {
+  BaseVersion,
+  ThemeRecord,
+  BUILTIN_THEMES,
+  CUSTOM_CLASS,
+  baseClasses,
+  blobSettings,
+  buildThemeCss,
+  googleFontsHref,
+} from '@/lib/themes';
+import { initThemeStore, setSelectedVersion, useThemeState } from '@/lib/themeStore';
 
 type Design = 'new' | 'old';
-export type DesignVersion = '0.9' | '1.0' | '1.1' | '1.2';
+/** A theme's version number, e.g. '1.2' or an admin-made '1.3'. */
+export type DesignVersion = string;
 
 interface DesignContextValue {
   design: Design;
+  /** The version being shown (the selected theme, or the admin's preview). */
   version: DesignVersion;
+  /** Which built-in design the shown theme is built on. */
+  base: BaseVersion;
+  /** Classes for content rendered outside the shell (portals), so it matches. */
+  themeClass: string;
+  /** Themes visitors can pick from. */
+  themes: ThemeRecord[];
   setVersion: (v: DesignVersion) => void;
 }
 
 const DesignContext = createContext<DesignContextValue>({
   design: 'new',
   version: '1.2',
+  base: '1.2',
+  themeClass: 'home-dark home-glass',
+  themes: BUILTIN_THEMES,
   setVersion: () => {},
 });
 
@@ -339,9 +361,6 @@ function BetaBugs() {
   return <BetaTools />;
 }
 
-const STORAGE_KEY = 'pi3d-design-version';
-const LEGACY_KEY = 'pi3d-design';
-
 interface BlobConfig {
   size: number;
   color: string;
@@ -360,14 +379,32 @@ const BLOBS: BlobConfig[] = [
   { size: 640, color: 'rgba(123, 94, 167, 0.28)', fx: 0.025, fy: 0.036, px: 5.5, py: 3.9, ax: 0.5, ay: 0.5 },
 ];
 
-function SpaceBlobs() {
+interface BlobOptions {
+  colors: string[];
+  opacity: number; // multiplier on each blob's normal opacity
+  speed: number; // multiplier on normal speed
+}
+
+/** Each default blob's color with its alpha scaled, or the theme's color at the default alpha. */
+function blobColor(b: BlobConfig, i: number, opts?: BlobOptions): string {
+  const m = b.color.match(/rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/);
+  const alpha = m ? parseFloat(m[4]) : 0.3;
+  if (!opts) return b.color;
+  const hex = opts.colors[i];
+  const n = hex ? parseInt(hex.slice(1), 16) : NaN;
+  const [r, g, bl] = Number.isNaN(n) && m ? [m[1], m[2], m[3]] : [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  return `rgba(${r}, ${g}, ${bl}, ${Math.min(1, alpha * opts.opacity).toFixed(3)})`;
+}
+
+function SpaceBlobs({ options }: { options?: BlobOptions }) {
   const refs = useRef<(HTMLDivElement | null)[]>([]);
+  const speed = options?.speed ?? 1;
 
   useEffect(() => {
     let raf = 0;
     const start = performance.now();
     const tick = (now: number) => {
-      const t = (now - start) / 1000;
+      const t = ((now - start) / 1000) * speed;
       const w = window.innerWidth;
       const h = window.innerHeight;
       BLOBS.forEach((b, i) => {
@@ -382,7 +419,7 @@ function SpaceBlobs() {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [speed]);
 
   return (
     <div
@@ -408,7 +445,7 @@ function SpaceBlobs() {
             width: b.size,
             height: b.size,
             borderRadius: '50%',
-            background: `radial-gradient(closest-side, ${b.color} 0%, rgba(0,0,0,0) 100%)`,
+            background: `radial-gradient(closest-side, ${blobColor(b, i, options)} 0%, rgba(0,0,0,0) 100%)`,
             willChange: 'transform',
           }}
         />
@@ -421,40 +458,69 @@ interface DesignShellProps {
   children: React.ReactNode;
 }
 
+const THEME_STYLE_ID = 'pi3d-theme-css';
+const THEME_FONTS_ID = 'pi3d-theme-fonts';
+
+/** Puts the active theme's generated CSS and font stylesheet in <head>, so it
+ * also reaches content rendered outside the shell (modals). */
+function useThemeHead(theme: ThemeRecord) {
+  const css = buildThemeCss(theme);
+  const fontsHref = googleFontsHref(theme);
+  useEffect(() => {
+    let style = document.getElementById(THEME_STYLE_ID) as HTMLStyleElement | null;
+    if (!style) {
+      style = document.createElement('style');
+      style.id = THEME_STYLE_ID;
+      document.head.appendChild(style);
+    }
+    style.textContent = css;
+  }, [css]);
+  useEffect(() => {
+    let link = document.getElementById(THEME_FONTS_ID) as HTMLLinkElement | null;
+    if (!fontsHref) {
+      link?.remove();
+      return;
+    }
+    if (!link) {
+      link = document.createElement('link');
+      link.id = THEME_FONTS_ID;
+      link.rel = 'stylesheet';
+      document.head.appendChild(link);
+    }
+    if (link.href !== fontsHref) link.href = fontsHref;
+  }, [fontsHref]);
+  return css !== '';
+}
+
 export default function DesignShell({ children }: DesignShellProps) {
-  const [version, setVersionState] = useState<DesignVersion>('1.2');
+  const { themes, active } = useThemeState();
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved === '0.9' || saved === '1.0' || saved === '1.1' || saved === '1.2') {
-        setVersionState(saved);
-        return;
-      }
-      const legacy = localStorage.getItem(LEGACY_KEY);
-      if (legacy === 'old') setVersionState('1.0');
-    } catch {}
+    initThemeStore();
   }, []);
 
-  const setVersion = useCallback((v: DesignVersion) => {
-    setVersionState(v);
-    try {
-      localStorage.setItem(STORAGE_KEY, v);
-      window.dispatchEvent(new Event('pi3d-version-changed'));
-    } catch {}
-  }, []);
-
-  const design: Design = version === '1.0' ? 'old' : 'new';
-  const shellClass =
-    version === '0.9' ? 'retro80s '
-      : version === '1.0' ? 'bg-hex-bg '
-        : version === '1.2' ? 'home-dark home-glass ' : 'home-dark ';
+  const hasCustomCss = useThemeHead(active);
+  const base = active.base;
+  const design: Design = base === '1.0' ? 'old' : 'new';
+  const themeClass = `${baseClasses(base)}${hasCustomCss ? ` ${CUSTOM_CLASS}` : ''}`;
+  const blobs = blobSettings(active);
 
   return (
-    <DesignContext.Provider value={{ design, version, setVersion }}>
-      <div className={`${shellClass}grain-overlay min-h-screen`}>
-        {version === '1.2' && <SpaceBlobs />}
-        {version === '0.9' && <BetaBugs />}
+    <DesignContext.Provider
+      value={{
+        design,
+        version: active.version,
+        base,
+        themeClass,
+        themes: themes.filter((t) => !t.hidden),
+        setVersion: setSelectedVersion,
+      }}
+    >
+      <div className={`${themeClass} grain-overlay min-h-screen`}>
+        {blobs && (
+          <SpaceBlobs options={blobs} />
+        )}
+        {base === '0.9' && <BetaBugs />}
         <div style={{ position: 'relative', zIndex: 1 }}>{children}</div>
       </div>
     </DesignContext.Provider>

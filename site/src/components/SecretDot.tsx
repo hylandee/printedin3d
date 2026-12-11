@@ -3,6 +3,9 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { waitingListService, WaitlistEntry, parseMultiColorParts } from '@/lib/services/waitingListService';
 import { reviewService, UserReview } from '@/lib/services/reviewService';
+import { initThemeStore, useThemeState } from '@/lib/themeStore';
+import ThemeManager from '@/components/ThemeManager';
+import BannedWordsManager from '@/components/BannedWordsManager';
 import { suggestionService, PrintSuggestion } from '@/lib/services/suggestionService';
 import { createClient, containsNaughtyWord } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
@@ -274,7 +277,7 @@ async function persistRibbons(ribbons: RibbonState) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 type CreatorView =
-  | 'menu' | 'oos-ask' | 'oos-items' | 'oos-colors' | 'restock-ask' | 'restock-items' | 'restock-colors' | 'move-names' | 'seasonal' | 'remove-names' | 'mark-ready' | 'secret-menu' | 'add-ribbon' | 'add-ribbon-pick' | 'add-badge' | 'add-badge-pick' | 'pic-chance' | 'remove-reviews' | 'suggestions' | 'half-off-images' | 'favorite-customers' | 'jumpscares' | 'product-add' | 'product-manage';
+  | 'menu' | 'oos-ask' | 'oos-items' | 'oos-colors' | 'restock-ask' | 'restock-items' | 'restock-colors' | 'move-names' | 'seasonal' | 'remove-names' | 'mark-ready' | 'secret-menu' | 'add-ribbon' | 'add-ribbon-pick' | 'add-badge' | 'add-badge-pick' | 'pic-chance' | 'remove-reviews' | 'reviews-toggle' | 'themes' | 'banned-words' | 'suggestions' | 'half-off-images' | 'favorite-customers' | 'jumpscares' | 'product-add' | 'product-manage';
 type SecretBuyStep = 'color' | 'confirm' | 'waitlist' | 'done';
 
 type UltraView = 'landing' | 'products' | 'admin' | 'admin-add' | 'admin-remove';
@@ -395,29 +398,14 @@ export default function SecretDot() {
   const [picChance, setPicChance] = useState(2);
   const picChanceTimer = useRef<NodeJS.Timeout | null>(null);
 
-  // Design version (the secret dot lives outside DesignShell, so read it directly)
-  const [designVersion, setDesignVersion] = useState<string>('1.2');
+  // Design version (the secret dot lives outside DesignShell, so read the theme store directly).
+  // The admin panel gets the base design's look but never a custom theme's
+  // colors, so it stays readable whatever a theme does.
+  const { active: activeDesign } = useThemeState();
   useEffect(() => {
-    const read = () => {
-      try {
-        const saved = localStorage.getItem('pi3d-design-version');
-        if (saved === '0.9' || saved === '1.0' || saved === '1.1' || saved === '1.2') {
-          setDesignVersion(saved);
-        } else if (localStorage.getItem('pi3d-design') === 'old') {
-          setDesignVersion('1.0');
-        } else {
-          setDesignVersion('1.2');
-        }
-      } catch {}
-    };
-    read();
-    window.addEventListener('pi3d-version-changed', read);
-    window.addEventListener('storage', read);
-    return () => {
-      window.removeEventListener('pi3d-version-changed', read);
-      window.removeEventListener('storage', read);
-    };
+    initThemeStore();
   }, []);
+  const designVersion = activeDesign.base;
   const secretThemeClass =
     designVersion === '1.0' ? 'secret-theme' : designVersion === '1.2' ? 'secret-theme home-dark home-glass' : 'secret-theme home-dark';
 
@@ -433,6 +421,20 @@ export default function SecretDot() {
   useEffect(() => {
     if (creatorView === 'remove-reviews') fetchReviewList();
   }, [creatorView, fetchReviewList]);
+  // Reviews on/off setting (null = not loaded yet)
+  const [reviewsEnabled, setReviewsEnabled] = useState<boolean | null>(null);
+  const [reviewsToggleSaving, setReviewsToggleSaving] = useState(false);
+  const [reviewsToggleError, setReviewsToggleError] = useState('');
+  const handleToggleReviews = async () => {
+    if (reviewsEnabled === null || reviewsToggleSaving) return;
+    const next = !reviewsEnabled;
+    setReviewsToggleSaving(true);
+    setReviewsToggleError('');
+    const ok = await reviewService.setEnabled(next);
+    setReviewsToggleSaving(false);
+    if (ok) setReviewsEnabled(next);
+    else setReviewsToggleError('Could not save. Check you are signed in and try again.');
+  };
   const handleRemoveReview = async (id: string) => {
     setReviewList((prev) => prev.filter((r) => r.id !== id));
     await reviewService.remove(id);
@@ -580,11 +582,13 @@ export default function SecretDot() {
   });
 
   const refreshMenuCounts = useCallback(async () => {
-    const [wl, sg, rv] = await Promise.all([
+    const [wl, sg, rv, reviewsOn] = await Promise.all([
       waitingListService.getAll(),
       suggestionService.getAll(),
       reviewService.getAll(),
+      reviewService.isEnabled(),
     ]);
+    setReviewsEnabled(reviewsOn);
     const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
     setMenuCounts({
       waiting: wl.length,
@@ -627,6 +631,9 @@ export default function SecretDot() {
     'product-add': { label: 'Add a product', group: 'Products' },
     'product-manage': { label: 'Edit, reorder or remove products', group: 'Products' },
     'seasonal': { label: 'Change special product', group: 'Settings' },
+    'reviews-toggle': { label: 'Reviews on homepage', group: 'Settings' },
+    'themes': { label: 'Themes', group: 'Settings' },
+    'banned-words': { label: 'Blocked words', group: 'Settings' },
     'secret-menu': { label: 'View Secret Menu', group: 'Settings' },
   };
 
@@ -1051,11 +1058,11 @@ export default function SecretDot() {
       {/* Normal secret dot modal */}
       {showPrompt && (
         <div
-          className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center bg-black/40 overflow-y-auto overscroll-contain p-3"
+          className="secret-overlay fixed inset-0 z-[60] flex items-start sm:items-center justify-center bg-black/40 overflow-y-auto overscroll-contain p-3"
           onClick={handleClose}
         >
           <div
-            className="relative bg-white rounded-xl shadow-xl p-6 w-80 max-h-[92vh] overflow-y-auto overscroll-contain flex flex-col gap-4 my-auto"
+            className="secret-panel relative bg-white rounded-xl shadow-xl p-6 w-80 max-h-[92vh] overflow-y-auto overscroll-contain flex flex-col gap-4 my-auto"
             style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-y' }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -1212,6 +1219,15 @@ export default function SecretDot() {
                               title: 'Settings',
                               options: [
                                 { label: 'Change special product', onClick: () => setCreatorView('seasonal') },
+                                { label: 'Add or edit themes', onClick: () => setCreatorView('themes') },
+                                { label: 'Blocked words', onClick: () => setCreatorView('banned-words') },
+                                {
+                                  label: 'Reviews on homepage',
+                                  onClick: () => { setReviewsToggleError(''); setCreatorView('reviews-toggle'); },
+                                  badge: reviewsEnabled === null ? null : (
+                                    <span className={`flex-shrink-0 text-center text-xs font-bold rounded-full px-2 py-0.5 text-white ${reviewsEnabled ? 'bg-green-600' : 'bg-gray-500'}`}>{reviewsEnabled ? 'ON' : 'OFF'}</span>
+                                  ),
+                                },
                                 { label: 'View Secret Menu', onClick: () => setCreatorView('secret-menu') },
                               ],
                             },
@@ -1630,6 +1646,36 @@ export default function SecretDot() {
                             </div>
                           ))}
                         </div>
+                      </div>
+                    )}
+                    {creatorView === 'themes' && <ThemeManager />}
+                    {creatorView === 'banned-words' && <BannedWordsManager />}
+                    {creatorView === 'reviews-toggle' && (
+                      <div className="p-3 flex flex-col gap-3">
+                        <p className="text-sm font-semibold text-gray-600">
+                          When reviews are off, the whole reviews section (and its &ldquo;Leave a review&rdquo; button) disappears from the homepage. Existing reviews are kept and come back when you turn reviews on again.
+                        </p>
+                        {reviewsEnabled === null ? (
+                          <p className="text-sm text-gray-400 italic">Loading...</p>
+                        ) : (
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={reviewsEnabled}
+                            onClick={handleToggleReviews}
+                            disabled={reviewsToggleSaving}
+                            className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 transition-colors disabled:opacity-60"
+                          >
+                            <span className="text-base font-bold text-gray-800">
+                              Reviews are {reviewsEnabled ? 'ON' : 'OFF'}
+                            </span>
+                            <span className={`relative inline-flex h-7 w-12 flex-shrink-0 rounded-full transition-colors ${reviewsEnabled ? 'bg-green-600' : 'bg-gray-300'}`}>
+                              <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${reviewsEnabled ? 'left-6' : 'left-1'}`} />
+                            </span>
+                          </button>
+                        )}
+                        {reviewsToggleSaving && <p className="text-sm text-gray-400 italic">Saving...</p>}
+                        {reviewsToggleError && <p className="text-sm font-semibold text-red-600">{reviewsToggleError}</p>}
                       </div>
                     )}
                     {creatorView === 'suggestions' && (

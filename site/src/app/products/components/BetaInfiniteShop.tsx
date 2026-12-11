@@ -67,8 +67,8 @@ function BrokenImageBox({ index }: { index: number }) {
 }
 
 export default function BetaInfiniteShop() {
-  const { version } = useDesign();
-  const isBeta = version === '0.9';
+  const { base } = useDesign();
+  const isBeta = base === '0.9';
   const [copies, setCopies] = useState(2);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 

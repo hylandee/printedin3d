@@ -1,0 +1,437 @@
+// Site themes ("design versions"): the built-in ones, admin-made ones, and the
+// CSS that turns a theme's settings into styles.
+//
+// A theme is a base design (1.0, 1.1 or 1.2, each a hand-written block of CSS
+// in src/styles/tailwind.css) plus a set of overridden settings (tokens). Only
+// settings that differ from the base are stored, and only those generate CSS,
+// so a theme with no overrides looks exactly like its base.
+
+export type BaseVersion = '0.9' | '1.0' | '1.1' | '1.2';
+export type EditableBase = '1.0' | '1.1' | '1.2';
+export const EDITABLE_BASES: EditableBase[] = ['1.0', '1.1', '1.2'];
+
+export interface ThemeTokens {
+  // Colors (#rrggbb). background2 '' = no gradient.
+  background?: string;
+  background2?: string;
+  surface?: string;
+  header?: string;
+  text?: string;
+  textDim?: string;
+  accent?: string;
+  accentText?: string;
+  highlight?: string;
+  border?: string;
+  blob1?: string;
+  blob2?: string;
+  blob3?: string;
+  blob4?: string;
+  // Fonts (names from FONT_OPTIONS) and text size (% of normal)
+  fontHeading?: string;
+  fontBody?: string;
+  fontMono?: string;
+  textSize?: number;
+  // Opacity and effects
+  surfaceOpacity?: number; // 0-100
+  headerOpacity?: number; // 0-100
+  borderOpacity?: number; // 0-100
+  blur?: number; // px
+  grain?: number; // 0-100
+  blobs?: boolean;
+  blobOpacity?: number; // % of normal brightness
+  blobSpeed?: number; // % of normal speed
+  // Shape (px)
+  radius?: number;
+  buttonRadius?: number;
+  borderWidth?: number;
+}
+
+export type TokenKey = keyof ThemeTokens;
+export type ResolvedTokens = Required<ThemeTokens>;
+
+export interface ThemeRecord {
+  version: string; // shown as "v1.3"; unique
+  title: string; // shown as "1.3 rereredesign"
+  base: BaseVersion;
+  builtin?: boolean;
+  hidden?: boolean;
+  tokens: ThemeTokens;
+}
+
+export const BUILTIN_THEMES: ThemeRecord[] = [
+  { version: '0.9', title: 'beta', base: '0.9', builtin: true, tokens: {} },
+  { version: '1.0', title: 'original', base: '1.0', builtin: true, tokens: {} },
+  { version: '1.1', title: 'redesign', base: '1.1', builtin: true, tokens: {} },
+  { version: '1.2', title: 'reredesign', base: '1.2', builtin: true, tokens: {} },
+];
+
+export const DEFAULT_VERSION = '1.2';
+
+const BLOB_DEFAULTS = { blob1: '#7B5EA7', blob2: '#5696BE', blob3: '#3C5A8C', blob4: '#7B5EA7' };
+
+/** What each base design looks like, in token form (approximations of the
+ * hand-written CSS). The editor starts from these; generated CSS only covers
+ * tokens that differ from them. */
+export const BASE_DEFAULTS: Record<EditableBase, ResolvedTokens> = {
+  '1.0': {
+    background: '#F5F0E8', background2: '', surface: '#EDE8DC', header: '#F5F0E8',
+    text: '#1A1A1A', textDim: '#8A8078', accent: '#F5C842', accentText: '#1A1A1A',
+    highlight: '#7B5EA7', border: '#D8D0C4', ...BLOB_DEFAULTS,
+    fontHeading: 'Glacial Indifference', fontBody: 'Glacial Indifference', fontMono: 'Glacial Indifference',
+    textSize: 100, surfaceOpacity: 100, headerOpacity: 85, borderOpacity: 100, blur: 16, grain: 25,
+    blobs: false, blobOpacity: 100, blobSpeed: 100, radius: 32, buttonRadius: 999, borderWidth: 0,
+  },
+  '1.1': {
+    background: '#0E0B14', background2: '', surface: '#15111E', header: '#0E0B14',
+    text: '#EDE8F7', textDim: '#8F8A99', accent: '#D6F26B', accentText: '#0E0B14',
+    highlight: '#A98BD6', border: '#EDE6FF', ...BLOB_DEFAULTS,
+    fontHeading: 'Bricolage Grotesque', fontBody: 'Bricolage Grotesque', fontMono: 'JetBrains Mono',
+    textSize: 100, surfaceOpacity: 100, headerOpacity: 78, borderOpacity: 10, blur: 0, grain: 25,
+    blobs: false, blobOpacity: 100, blobSpeed: 100, radius: 12, buttonRadius: 8, borderWidth: 1,
+  },
+  '1.2': {
+    background: '#0B1F2E', background2: '#10293C', surface: '#FFFFFF', header: '#0B1F2E',
+    text: '#F4F8FB', textDim: '#C3CCD3', accent: '#FFFFFF', accentText: '#FFFFFF',
+    highlight: '#C9B6E8', border: '#FFFFFF', ...BLOB_DEFAULTS,
+    fontHeading: 'Bricolage Grotesque', fontBody: 'Bricolage Grotesque', fontMono: 'JetBrains Mono',
+    textSize: 100, surfaceOpacity: 10, headerOpacity: 55, borderOpacity: 24, blur: 20, grain: 25,
+    blobs: true, blobOpacity: 100, blobSpeed: 100, radius: 20, buttonRadius: 999, borderWidth: 1,
+  },
+};
+
+export interface FontOption {
+  name: string;
+  stack: string;
+  /** Google Fonts css2 "family=" value; absent for fonts the site already loads. */
+  google?: string;
+}
+
+export const FONT_OPTIONS: FontOption[] = [
+  // Already loaded by the site
+  { name: 'Glacial Indifference', stack: "'Glacial Indifference', sans-serif" },
+  { name: 'Clother', stack: "'Clother', sans-serif" },
+  { name: 'Bricolage Grotesque', stack: "'Bricolage Grotesque', sans-serif" },
+  { name: 'JetBrains Mono', stack: "'JetBrains Mono', monospace" },
+  { name: 'Fraunces', stack: "'Fraunces', serif" },
+  { name: 'DM Sans', stack: "'DM Sans', sans-serif" },
+  { name: 'Outfit', stack: "'Outfit', sans-serif" },
+  { name: 'Figtree', stack: "'Figtree', sans-serif" },
+  // Built into most devices
+  { name: 'Trebuchet MS', stack: "'Trebuchet MS', Verdana, sans-serif" },
+  { name: 'Georgia', stack: 'Georgia, serif' },
+  { name: 'Courier New', stack: "'Courier New', monospace" },
+  // Loaded from Google Fonts when a theme uses them
+  { name: 'Inter', stack: "'Inter', sans-serif", google: 'Inter:wght@400;500;600;700;800' },
+  { name: 'Poppins', stack: "'Poppins', sans-serif", google: 'Poppins:wght@400;500;600;700;800' },
+  { name: 'Montserrat', stack: "'Montserrat', sans-serif", google: 'Montserrat:wght@400;500;600;700;800' },
+  { name: 'Space Grotesk', stack: "'Space Grotesk', sans-serif", google: 'Space+Grotesk:wght@400;500;600;700' },
+  { name: 'Nunito', stack: "'Nunito', sans-serif", google: 'Nunito:wght@400;600;700;800' },
+  { name: 'Rubik', stack: "'Rubik', sans-serif", google: 'Rubik:wght@400;500;600;700;800' },
+  { name: 'Quicksand', stack: "'Quicksand', sans-serif", google: 'Quicksand:wght@400;500;600;700' },
+  { name: 'Oswald', stack: "'Oswald', sans-serif", google: 'Oswald:wght@400;500;600;700' },
+  { name: 'Bebas Neue', stack: "'Bebas Neue', sans-serif", google: 'Bebas+Neue' },
+  { name: 'Orbitron', stack: "'Orbitron', sans-serif", google: 'Orbitron:wght@400;600;800' },
+  { name: 'Comic Neue', stack: "'Comic Neue', cursive", google: 'Comic+Neue:wght@400;700' },
+  { name: 'Playfair Display', stack: "'Playfair Display', serif", google: 'Playfair+Display:wght@400;600;700;800' },
+  { name: 'Lora', stack: "'Lora', serif", google: 'Lora:wght@400;600;700' },
+  { name: 'Merriweather', stack: "'Merriweather', serif", google: 'Merriweather:wght@400;700;900' },
+  { name: 'Pacifico', stack: "'Pacifico', cursive", google: 'Pacifico' },
+  { name: 'Lobster', stack: "'Lobster', cursive", google: 'Lobster' },
+  { name: 'Press Start 2P', stack: "'Press Start 2P', monospace", google: 'Press+Start+2P' },
+  { name: 'VT323', stack: "'VT323', monospace", google: 'VT323' },
+  { name: 'Space Mono', stack: "'Space Mono', monospace", google: 'Space+Mono:wght@400;700' },
+  { name: 'IBM Plex Mono', stack: "'IBM Plex Mono', monospace", google: 'IBM+Plex+Mono:wght@400;600' },
+  { name: 'Fira Code', stack: "'Fira Code', monospace", google: 'Fira+Code:wght@400;600' },
+];
+
+const FONT_BY_NAME = new Map(FONT_OPTIONS.map((f) => [f.name, f]));
+
+// ── Validation ───────────────────────────────────────────────────────────────
+
+export const VERSION_PATTERN = /^\d{1,3}(\.\d{1,3}){0,2}$/;
+export const MAX_TITLE_LENGTH = 30;
+
+const COLOR_KEYS = [
+  'background', 'background2', 'surface', 'header', 'text', 'textDim', 'accent', 'accentText',
+  'highlight', 'border', 'blob1', 'blob2', 'blob3', 'blob4',
+] as const;
+const FONT_KEYS = ['fontHeading', 'fontBody', 'fontMono'] as const;
+
+/** Numeric tokens and their allowed ranges (also used by the editor's sliders). */
+export const NUMBER_RANGES: Record<
+  'textSize' | 'surfaceOpacity' | 'headerOpacity' | 'borderOpacity' | 'blur' | 'grain' | 'blobOpacity' | 'blobSpeed' | 'radius' | 'buttonRadius' | 'borderWidth',
+  { min: number; max: number; step: number; unit: string }
+> = {
+  textSize: { min: 75, max: 150, step: 5, unit: '%' },
+  surfaceOpacity: { min: 0, max: 100, step: 1, unit: '%' },
+  headerOpacity: { min: 0, max: 100, step: 1, unit: '%' },
+  borderOpacity: { min: 0, max: 100, step: 1, unit: '%' },
+  blur: { min: 0, max: 40, step: 1, unit: 'px' },
+  grain: { min: 0, max: 100, step: 1, unit: '%' },
+  blobOpacity: { min: 0, max: 250, step: 5, unit: '%' },
+  blobSpeed: { min: 0, max: 400, step: 10, unit: '%' },
+  radius: { min: 0, max: 48, step: 1, unit: 'px' },
+  buttonRadius: { min: 0, max: 999, step: 1, unit: 'px' },
+  borderWidth: { min: 0, max: 6, step: 1, unit: 'px' },
+};
+
+const isColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v);
+
+/** Keeps only well-formed tokens. Theme data ends up inside a <style> tag, so
+ * anything that isn't a known color, font or in-range number is dropped. */
+export function sanitizeTokens(raw: unknown): ThemeTokens {
+  const out: ThemeTokens = {};
+  if (!raw || typeof raw !== 'object') return out;
+  const r = raw as Record<string, unknown>;
+  for (const k of COLOR_KEYS) {
+    if (isColor(r[k])) out[k] = (r[k] as string).toUpperCase();
+    else if (k === 'background2' && r[k] === '') out[k] = '';
+  }
+  for (const k of FONT_KEYS) {
+    if (typeof r[k] === 'string' && FONT_BY_NAME.has(r[k] as string)) out[k] = r[k] as string;
+  }
+  for (const [k, range] of Object.entries(NUMBER_RANGES) as [keyof typeof NUMBER_RANGES, { min: number; max: number }][]) {
+    const v = r[k];
+    if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.min(range.max, Math.max(range.min, v));
+  }
+  if (typeof r.blobs === 'boolean') out.blobs = r.blobs;
+  return out;
+}
+
+/** Drops tokens that equal the base's default, so only real changes are stored. */
+export function onlyOverrides(base: BaseVersion, tokens: ThemeTokens): ThemeTokens {
+  if (base === '0.9') return {};
+  const defaults = BASE_DEFAULTS[base];
+  const out: ThemeTokens = {};
+  (Object.keys(tokens) as TokenKey[]).forEach((k) => {
+    const v = tokens[k];
+    if (v !== undefined && v !== defaults[k]) (out as Record<string, unknown>)[k] = v;
+  });
+  return out;
+}
+
+export function resolveTokens(theme: ThemeRecord): ResolvedTokens | null {
+  if (theme.base === '0.9') return null;
+  return { ...BASE_DEFAULTS[theme.base], ...theme.tokens };
+}
+
+export function compareVersions(a: string, b: string): number {
+  const pa = a.split('.').map(Number);
+  const pb = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+/** Combines the built-in themes with what's stored in the database: edits to
+ * built-ins (title and settings; never 0.9) plus admin-made themes. */
+export function mergeThemes(stored: unknown): ThemeRecord[] {
+  const list = Array.isArray((stored as { themes?: unknown })?.themes)
+    ? ((stored as { themes: unknown[] }).themes)
+    : [];
+  const byVersion = new Map<string, ThemeRecord>(BUILTIN_THEMES.map((t) => [t.version, { ...t, tokens: {} }]));
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const it = item as Record<string, unknown>;
+    const version = typeof it.version === 'string' ? it.version : '';
+    if (!VERSION_PATTERN.test(version) || version === '0.9') continue;
+    const title = typeof it.title === 'string' ? it.title.slice(0, MAX_TITLE_LENGTH).trim() : '';
+    const existing = byVersion.get(version);
+    if (existing?.builtin) {
+      existing.title = title || existing.title;
+      existing.tokens = onlyOverrides(existing.base, sanitizeTokens(it.tokens));
+      continue;
+    }
+    const base = it.base as EditableBase;
+    if (!EDITABLE_BASES.includes(base)) continue;
+    byVersion.set(version, {
+      version,
+      title: title || 'untitled',
+      base,
+      hidden: it.hidden === true,
+      tokens: onlyOverrides(base, sanitizeTokens(it.tokens)),
+    });
+  }
+  return Array.from(byVersion.values()).sort((a, b) => compareVersions(a.version, b.version));
+}
+
+/** What gets written to the database: admin-made themes, and built-ins only
+ * where they differ from the original. */
+export function toStored(themes: ThemeRecord[]): { themes: ThemeRecord[] } {
+  const original = new Map(BUILTIN_THEMES.map((t) => [t.version, t]));
+  return {
+    themes: themes
+      .filter((t) => {
+        const o = original.get(t.version);
+        if (!o) return true;
+        return o.base !== '0.9' && (t.title !== o.title || Object.keys(t.tokens).length > 0);
+      })
+      .map((t) => {
+        const o = original.get(t.version);
+        return o
+          ? { version: t.version, title: t.title, base: t.base, tokens: t.tokens }
+          : { version: t.version, title: t.title, base: t.base, hidden: !!t.hidden, tokens: t.tokens };
+      }),
+  };
+}
+
+export const themeLabel = (t: ThemeRecord) => `${t.version} ${t.title}`;
+
+// ── Classes and CSS ──────────────────────────────────────────────────────────
+
+/** Marks elements that the generated theme CSS applies to. */
+export const CUSTOM_CLASS = 'pi3d-custom';
+
+export function baseClasses(base: BaseVersion): string {
+  return base === '0.9' ? 'retro80s'
+    : base === '1.0' ? 'bg-hex-bg'
+      : base === '1.2' ? 'home-dark home-glass' : 'home-dark';
+}
+
+function rgba(hex: string, percent: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${Math.round(percent) / 100})`;
+}
+
+export function fontStack(name: string): string {
+  return FONT_BY_NAME.get(name)?.stack ?? 'sans-serif';
+}
+
+/** Google Fonts stylesheet URL for the theme's fonts, or '' if none are needed. */
+export function googleFontsHref(theme: ThemeRecord): string {
+  const t = resolveTokens(theme);
+  if (!t) return '';
+  const families = Array.from(new Set([t.fontHeading, t.fontBody, t.fontMono]))
+    .map((n) => FONT_BY_NAME.get(n)?.google)
+    .filter((g): g is string => !!g);
+  return families.length ? `https://fonts.googleapis.com/css2?${families.map((f) => `family=${f}`).join('&')}&display=swap` : '';
+}
+
+/** Elements that should keep their special look whatever the theme. */
+const KEEP = ':not(.seasonal-card *):not(.seasonal-popup *)';
+
+/** CSS for a theme's overridden settings, or '' when it has none. Every rule is
+ * scoped to CUSTOM_CLASS. */
+export function buildThemeCss(theme: ThemeRecord): string {
+  if (theme.base === '0.9') return '';
+  const base = theme.base;
+  const d = BASE_DEFAULTS[base];
+  const o = theme.tokens;
+  const t = { ...d, ...o };
+  const changed = (...keys: TokenKey[]) => keys.some((k) => o[k] !== undefined && o[k] !== d[k]);
+  if (!(Object.keys(o) as TokenKey[]).some((k) => changed(k))) return '';
+
+  const P = `.${CUSTOM_CLASS}`;
+  const PP = `${P}${P}${P}`; // beats the base designs' own variable blocks
+  const sel = (...s: string[]) => s.map((x) => `${P} ${x}`).join(', ');
+  const css: string[] = [];
+  const vars: string[] = [];
+  const v = (name: string, value: string) => vars.push(`${name}: ${value} !important;`);
+
+  const surface = rgba(t.surface, t.surfaceOpacity);
+  const surface2 = rgba(t.surface, Math.min(100, t.surfaceOpacity + 6));
+  const border = rgba(t.border, t.borderOpacity);
+  const cards = [
+    `.card-hex:not(.seasonal-card)`,
+    `.review-card`,
+    `.fixed.inset-0 .mystery-card:not(.seasonal-popup)`,
+    ...(base === '1.1' ? [] : ['.waitlist-item:not(.wl-favorite)']),
+  ];
+
+  if (changed('background', 'background2')) {
+    v('--bg-primary', t.background);
+    v('--h-ink', t.background);
+    const bg = t.background2 ? `linear-gradient(180deg, ${t.background} 0%, ${t.background2} 100%)` : t.background;
+    css.push(`${P} { background: ${bg} !important; background-attachment: fixed !important; }`);
+    css.push(`${sel('.bg-hex-bg')} { background: ${t.background2 ? 'transparent' : t.background} !important; }`);
+  }
+  if (changed('surface', 'surfaceOpacity')) {
+    v('--bg-card', surface);
+    v('--bg-card-hover', surface2);
+    v('--h-ink-2', surface);
+    v('--h-ink-3', surface2);
+    css.push(`${sel(...cards)} { background: ${surface} !important; }`);
+    css.push(`${sel('.product-img-wrap', '.fixed.inset-0 .modal-spec-card')} { background: ${surface2} !important; }`);
+    css.push(`${sel('.design-menu')} { background: ${rgba(t.surface, Math.max(t.surfaceOpacity, 92))} !important; }`);
+  }
+  if (changed('header', 'headerOpacity')) {
+    const h = rgba(t.header, t.headerOpacity);
+    css.push(`${sel('.nav-glass', '.mobile-menu', ...(base === '1.0' ? [] : ['footer']))} { background: ${h} !important; }`);
+  }
+  if (changed('blur')) {
+    const f = t.blur > 0 ? `blur(${t.blur}px) saturate(160%)` : 'none';
+    css.push(`${sel('.nav-glass', 'header nav', ...cards)} { backdrop-filter: ${f} !important; -webkit-backdrop-filter: ${f} !important; }`);
+  }
+  if (changed('text')) {
+    v('--color-dark', t.text);
+    v('--h-text', t.text);
+    css.push(`${P}, ${sel(`.text-hex-dark${KEEP}`, `h1${KEEP}`, `h2${KEEP}`, `h3${KEEP}`, `.review-card p`, `.design-menu-item`)} { color: ${t.text} !important; }`);
+  }
+  if (changed('textDim')) {
+    v('--color-mid', t.textDim);
+    v('--color-muted', t.textDim);
+    v('--h-dim', t.textDim);
+    css.push(`${sel(`.text-hex-muted${KEEP}`, `.text-hex-mid${KEEP}`, `.wait-badge${KEEP}`)} { color: ${t.textDim} !important; }`);
+  }
+  if (changed('accent', 'accentText')) {
+    v('--color-yellow', t.accent);
+    v('--color-yellow-hover', `color-mix(in srgb, ${t.accent} 88%, black)`);
+    v('--h-lime', t.accent);
+    css.push(`${sel(`.btn-yellow${KEEP}`)} { background: ${t.accent} !important; color: ${t.accentText} !important; text-shadow: none !important; }`);
+    css.push(`${sel(`.btn-yellow${KEEP}:hover`)} { background: color-mix(in srgb, ${t.accent} 88%, black) !important; }`);
+  }
+  if (changed('highlight')) {
+    v('--color-purple', t.highlight);
+    v('--color-purple-light', t.highlight);
+    v('--h-violet', t.highlight);
+    v('--h-violet-hi', t.highlight);
+    css.push(`${sel(`.bg-hex-purple${KEEP}`)} { background-color: ${t.highlight} !important; }`);
+    css.push(`${sel(`.text-hex-purple${KEEP}`)} { color: ${t.highlight} !important; }`);
+  }
+  if (changed('border', 'borderOpacity')) {
+    v('--color-border', border);
+    v('--h-line', border);
+    css.push(`${sel('.border-hex-border', 'header nav', '.design-toggle', 'footer', '.design-menu', ...cards)} { border-color: ${border} !important; }`);
+  }
+  if (changed('borderWidth')) {
+    css.push(`${sel(...cards)} { border: ${t.borderWidth}px solid ${border} !important; }`);
+  }
+  if (changed('radius')) {
+    css.push(`${sel(...cards)} { border-radius: ${t.radius}px !important; }`);
+    css.push(`${sel('.product-img-wrap', '.fixed.inset-0 .modal-spec-card')} { border-radius: ${Math.round(t.radius * 0.7)}px !important; }`);
+  }
+  if (changed('buttonRadius')) {
+    css.push(`${sel('.btn-yellow', '.btn-ghost', '.price-badge', '.wait-badge', 'header nav', 'header nav a', '.design-toggle')} { border-radius: ${t.buttonRadius}px !important; }`);
+  }
+  if (changed('fontHeading')) {
+    css.push(`${sel('h1', 'h2', 'h3', '.font-display', '.text-hero', '.hero-title')} { font-family: ${fontStack(t.fontHeading)} !important; }`);
+  }
+  if (changed('fontBody')) {
+    v('--font-body', fontStack(t.fontBody));
+    css.push(`${PP} { font-family: ${fontStack(t.fontBody)} !important; }`);
+  }
+  if (changed('fontMono')) {
+    const mono = ['.h-mono'];
+    if (base !== '1.0') mono.push('header nav a', '.design-toggle');
+    if (base === '1.2') mono.push('.price-badge', '.wait-badge');
+    css.push(`${sel(...mono)} { font-family: ${fontStack(t.fontMono)} !important; }`);
+  }
+  if (changed('textSize')) {
+    css.push(`html:has(${P}) { font-size: ${t.textSize}%; }`);
+  }
+  if (changed('grain')) {
+    css.push(`${P}.grain-overlay::after { opacity: ${t.grain / 1000} !important; }`);
+  }
+
+  if (vars.length) css.unshift(`${PP} { ${vars.join(' ')} }`);
+  return css.join('\n');
+}
+
+/** Settings for the moving background blobs, or null when they're off. */
+export function blobSettings(theme: ThemeRecord): { colors: string[]; opacity: number; speed: number } | null {
+  const t = resolveTokens(theme);
+  if (!t || !t.blobs) return null;
+  return { colors: [t.blob1, t.blob2, t.blob3, t.blob4], opacity: t.blobOpacity / 100, speed: t.blobSpeed / 100 };
+}

@@ -1,3 +1,4 @@
+import { containsNaughtyWord as checkBannedWords } from '@/lib/badWords';
 import { createBrowserClient } from '@supabase/ssr';
 
 const PFX = 'sb_';
@@ -107,15 +108,7 @@ export function createClient() {
   );
 }
 
-const NAUGHTY_WORDS = [
-  'fuck', 'shit', 'ass', 'bitch', 'cunt', 'dick', 'cock', 'pussy', 'bastard',
-  'damn', 'hell', 'crap', 'piss', 'slut', 'whore', 'nigger', 'nigga', 'faggot',
-  'retard', 'twat', 'wank', 'bollocks', 'arse', 'prick', 'motherfucker', 'asshole',
-  'dumbass', 'jackass', 'dipshit', 'bullshit', 'horseshit', 'shithead', 'fuckhead', 'clit', 'epstein', 'chink', 'big back', 'big-back', 'clitoris', 'anus', 'anal', 'blowjob', 'handjob', 'blow-job', 'blow job', 'hand job', 'hand-job', 'gay', 'fag', 'lgbt'
-];
-
+// The bad-word filter lives in src/lib/badWords.ts; this wrapper keeps existing imports working.
 export function containsNaughtyWord(text: string): boolean {
-  if (!text) return false;
-  const lower = text.toLowerCase().replace(/[^a-z0-9]/g, '');
-  return NAUGHTY_WORDS.some((word) => lower.includes(word.replace(/[^a-z0-9]/g, '')));
+  return checkBannedWords(text);
 }

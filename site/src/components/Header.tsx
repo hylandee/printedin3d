@@ -3,17 +3,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useDesign, DesignVersion } from '@/components/DesignShell';
-
-const VERSION_OPTIONS: { value: DesignVersion; label: string }[] = [
-  { value: '0.9', label: '0.9 beta' },
-  { value: '1.0', label: '1.0 original' },
-  { value: '1.1', label: '1.1 redesign' },
-  { value: '1.2', label: '1.2 reredesign' },
-];
+import { useDesign } from '@/components/DesignShell';
+import { themeLabel } from '@/lib/themes';
 
 function VersionDropdown() {
-  const { version, setVersion } = useDesign();
+  const { version, setVersion, themes } = useDesign();
+  const options = themes.map((t) => ({ value: t.version, label: themeLabel(t) }));
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -50,7 +45,7 @@ function VersionDropdown() {
       </button>
       {open && (
         <ul className="design-menu" role="listbox">
-          {VERSION_OPTIONS.map((opt) => (
+          {options.map((opt) => (
             <li key={opt.value} role="option" aria-selected={version === opt.value}>
               <button
                 type="button"

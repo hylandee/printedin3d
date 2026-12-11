@@ -254,13 +254,16 @@ function ReviewModal({ onClose, themeClass }: { onClose: () => void; themeClass:
 }
 
 export default function ReviewsMarquee() {
-  const { version } = useDesign();
+  const { themeClass } = useDesign();
   const [userReviews, setUserReviews] = useState<UserReview[]>([]);
+  // null until the on/off setting has loaded; nothing renders until then.
+  const [enabled, setEnabled] = useState<boolean | null>(null);
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   const load = useCallback(async () => {
-    const data = await reviewService.getAll();
+    const [on, data] = await Promise.all([reviewService.isEnabled(), reviewService.getAll()]);
+    setEnabled(on);
     setUserReviews(data);
   }, []);
 
@@ -272,7 +275,6 @@ export default function ReviewsMarquee() {
     return () => window.removeEventListener(REVIEWS_CHANGED_EVENT, handler);
   }, [load]);
 
-  const themeClass = version === '1.0' ? '' : version === '1.2' ? 'home-dark home-glass' : 'home-dark';
 
   const allReviews: Review[] = useMemo(() => {
     const mine: Review[] = userReviews.map((r) => ({
@@ -303,6 +305,9 @@ export default function ReviewsMarquee() {
     }
     return merged;
   }, [userReviews]);
+
+  // Reviews switched off in the admin menu: no section at all.
+  if (!enabled) return null;
 
   const trackItems = [...allReviews, ...allReviews];
   const duration = Math.max(70, allReviews.length * 3.5);
