@@ -10,8 +10,16 @@ import { Construct } from 'constructs';
 import * as path from 'path';
 
 export interface PrintedIn3dStackProps extends cdk.StackProps {
-  /** Apex domain with a Route 53 hosted zone in this account, e.g. printedin3d.org. */
+  /** Apex domain, e.g. printedin3d.org. */
   domain: string;
+  /**
+   * true: the domain's DNS is in a Route 53 hosted zone in this account; the
+   * stack validates the certificate and creates the records itself.
+   * false: DNS is elsewhere (e.g. Namecheap). The deploy pauses until you add
+   * the certificate's validation CNAME there, and you point apex + www at the
+   * DistributionDomain output yourself.
+   */
+  route53: boolean;
 }
 
 export class PrintedIn3dStack extends cdk.Stack {
@@ -21,9 +29,13 @@ export class PrintedIn3dStack extends cdk.Stack {
     const { domain } = props;
     const wwwDomain = `www.${domain}`;
 
-    const zone = route53.HostedZone.fromLookup(this, 'Zone', { domainName: domain });
+    const zone = props.route53
+      ? route53.HostedZone.fromLookup(this, 'Zone', { domainName: domain })
+      : undefined;
 
     // CloudFront requires its certificate in us-east-1; this stack is pinned there.
+    // Without a zone, CloudFormation waits here until the validation CNAME
+    // (shown in the deploy output) exists at the DNS host.
     const certificate = new acm.Certificate(this, 'Certificate', {
       domainName: domain,
       subjectAlternativeNames: [wwwDomain],
@@ -135,13 +147,15 @@ function handler(event) {
       httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
     });
 
-    for (const [id, recordName] of [
-      ['Apex', domain],
-      ['Www', wwwDomain],
-    ] as const) {
-      const target = route53.RecordTarget.fromAlias(new targets.CloudFrontTarget(distribution));
-      new route53.ARecord(this, `${id}A`, { zone, recordName, target });
-      new route53.AaaaRecord(this, `${id}Aaaa`, { zone, recordName, target });
+    if (zone) {
+      for (const [id, recordName] of [
+        ['Apex', domain],
+        ['Www', wwwDomain],
+      ] as const) {
+        const target = route53.RecordTarget.fromAlias(new targets.CloudFrontTarget(distribution));
+        new route53.ARecord(this, `${id}A`, { zone, recordName, target });
+        new route53.AaaaRecord(this, `${id}Aaaa`, { zone, recordName, target });
+      }
     }
 
     // Uploads the Next.js static export. Build it first (see ../deploy.sh).

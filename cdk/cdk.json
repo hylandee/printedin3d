@@ -17,7 +17,10 @@
     ]
   },
   "context": {
-    "domain": "dyleho.com",
+    "domain": "printedin3d.org",
+    "externalDnsDomains": [
+      "printedin3d.org"
+    ],
     "@aws-cdk-containers/ecs-service-extensions:enableDefaultLogDriver": true,
     "@aws-cdk/aws-apigateway:authorizerChangeDeploymentLogicalId": true,
     "@aws-cdk/aws-apigateway:disableCloudWatchRole": true,
