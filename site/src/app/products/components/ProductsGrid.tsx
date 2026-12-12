@@ -3,11 +3,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useWords } from '@/components/DesignShell';
+import { onPopupPreview } from '@/lib/popupPreview';
 import AppImage from '@/components/ui/AppImage';
 import { waitingListService, AVATAR_PICTURES } from '@/lib/services/waitingListService';
 import { favoriteCustomerService, applyDiscounts } from '@/lib/services/favoriteCustomerService';
 import { subscribeOutOfStock, getOutOfStock, OutOfStockState, subscribeRibbons, getRibbons, RibbonState, subscribeCustomItems, CustomMenuItem, initCustomItems, subscribeItemBadges, getItemBadges, ItemBadge } from '@/components/SecretDot';
 import { createClient, containsNaughtyWord } from '@/lib/supabase/client';
+import { COLOR_OPTIONS, storedHexes } from '@/lib/colors';
+import { useDialog } from '@/lib/useDialog';
 
 const BADGE_BLOCKED_PRODUCTS = ['Large Hexagon', 'Shifting Cube'];
 
@@ -125,27 +128,6 @@ interface Product {
   image?: string;
 }
 
-const COLOR_OPTIONS = [
-  { name: 'Red', hex: '#E53E3E', upcharge: 0 },
-  { name: 'Blue', hex: '#3182CE', upcharge: 0 },
-  { name: 'Orange', hex: '#DD6B20', upcharge: 0 },
-  { name: 'Green', hex: '#38A169', upcharge: 0 },
-  { name: 'Purple', hex: '#805AD5', upcharge: 0 },
-  { name: 'Pink', hex: '#F9A8D4', upcharge: 0 },
-  { name: 'White', hex: '#E2E8F0', upcharge: 0 },
-  { name: 'Black', hex: '#1A202C', upcharge: 0 },
-  { name: 'Gray', hex: '#718096', upcharge: 0 },
-  { name: 'Beige', hex: '#edd2bd', upcharge: 0 },
-  { name: 'Purple Fade', hex: 'linear-gradient(135deg, #6366F1, #EC4899)', upcharge: 2, isGradient: true },
-  { name: 'Gold', hex: '#D4AF37', upcharge: 2 },
-  { name: 'Galactic', hex: '#0D9488', upcharge: 2, isSpecial: true },
-  { name: 'Glow', hex: '#CCFFCC', upcharge: 2 },
-  { name: 'Clear', hex: '#E8F4FD', upcharge: 2 },
-  { name: 'Green Fade', hex: 'linear-gradient(135deg, #4ab60fff, #964B00)', upcharge: 2, isGradient: true },
-    { name: 'Gold Fade', hex: 'linear-gradient(135deg, #D4AF37, #EC4899)', upcharge: 2, isGradient: true },
-    { name: 'Red Fade', hex: 'linear-gradient(135deg, #E53E3E, #000)', upcharge: 2, isGradient: true },
-];
-
 const products: Product[] = [
   {
     id: 'small-hex',
@@ -245,6 +227,9 @@ export default function ProductsGrid() {
   // The active custom item's multiColors list (if any)
   const [activeMultiColors, setActiveMultiColors] = useState<{ label: string }[]>([]);
   const [waitlistName, setWaitlistName] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false); // blocks a second tap before React re-renders
+  const [submitError, setSubmitError] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [halfOffPic, setHalfOffPic] = useState<string | null>(null);
   const [halfOffPrice, setHalfOffPrice] = useState<{ original: number; half: number } | null>(null);
@@ -255,9 +240,10 @@ export default function ProductsGrid() {
   const [itemBadges, setItemBadges] = useState<Record<string, ItemBadge>>(getItemBadges());
   const [activeHoliday, setActiveHoliday] = useState<string | null>(null);
   const [isSeasonalModal, setIsSeasonalModal] = useState(false);
+  /** The popup was opened by the theme editor; nothing typed in it is saved. */
+  const [isPreview, setIsPreview] = useState(false);
   const [customItems, setCustomItems] = useState<CustomMenuItem[]>([]);
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const modalRef = useRef<HTMLDivElement>(null);
 
   // Load initial OOS state from Supabase and subscribe to real-time changes
   useEffect(() => {
@@ -399,22 +385,20 @@ export default function ProductsGrid() {
     return () => observer.disconnect();
   }, [outOfStock, customItems]);
 
+  // Theme editor example popup only; real orders use useDialog below
   useEffect(() => {
+    if (!isPreview) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeModal();
+      // While picking a part, Escape stops picking instead
+      if (e.key === 'Escape' && !document.body.classList.contains('pi3d-picking')) closeModal();
     };
     window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, []);
-
-  useEffect(() => {
-    if (activeProduct) {
-      document.body.style.overflow = 'hidden';
-    } else {
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', handleKey);
       document.body.style.overflow = '';
-    }
-    return () => { document.body.style.overflow = ''; };
-  }, [activeProduct]);
+    };
+  }, [isPreview]);
 
   const openProduct = (product: Product, isSeasonal?: boolean) => {
     setActiveProduct(product);
@@ -425,8 +409,36 @@ export default function ProductsGrid() {
     setSelectedMultiColors([]);
     setActiveMultiColors([]);
     setWaitlistName('');
+    setSubmitError('');
     setSubmitted(false);
     setIsSeasonalModal(!!isSeasonal);
+    setIsPreview(false);
+  };
+
+  const openCustomItem = (item: CustomMenuItem) => {
+    const colorChoices = (item.multiColors ?? []).filter((c) => c.label.trim());
+    openProduct({
+      id: item.id,
+      name: item.name,
+      tagline: item.description,
+      description: item.description,
+      price: item.price,
+      priceNum: item.priceNum,
+      color: 'Custom',
+      colorHex: '#D4AF37',
+      waitTime: item.waitTime,
+      badge: item.badge ?? null,
+      badgeColor: item.badgeColor ?? '',
+      specs: [
+        { label: 'Wait', value: item.waitTime },
+        { label: 'Material', value: 'PLA+ Filament' },
+      ],
+      image: item.image ?? undefined,
+    });
+    if (colorChoices.length > 0) {
+      setActiveMultiColors(colorChoices);
+      setSelectedMultiColors(new Array(colorChoices.length).fill(null));
+    }
   };
 
   const closeModal = () => {
@@ -438,9 +450,28 @@ export default function ProductsGrid() {
     setSelectedMultiColors([]);
     setActiveMultiColors([]);
     setWaitlistName('');
+    setSubmitError('');
     setSubmitted(false);
     setIsSeasonalModal(false);
+    setIsPreview(false);
   };
+
+  // Theme editor: show a step of the popup with an example product
+  useEffect(() => onPopupPreview((step) => {
+    if (!step) {
+      closeModal();
+      return;
+    }
+    openProduct(products[0]);
+    setIsPreview(true);
+    if (step !== 'detail') setSelectedColor(COLOR_OPTIONS[1]);
+    setModalStep(step === 'done' ? 'waitlist' : step);
+    setSubmitted(step === 'done');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), []);
+
+  /** Marks a theme-editable part; the seasonal popup keeps its own look. */
+  const part = (id: string) => (isSeasonalModal ? undefined : id);
 
   const isRockInBox = activeProduct?.name === 'Rock-in-the-box';
 
@@ -460,64 +491,107 @@ export default function ProductsGrid() {
     return base;
   })();
 
-  const handleWaitlistSubmit = async () => {
-    if (waitlistName.trim()) {
-      if (containsNaughtyWord(waitlistName)) return;
-      let color1Name = selectedColor?.name ?? '';
-      let color1Hex = selectedColor?.hex ?? '';
-      let color2Name: string | undefined;
-      let color2Hex: string | undefined;
-      if (hasMultiColors) {
-        // Build a combined color string for multicolor items
-        color1Name = selectedMultiColors
-          .map((c, i) => `${activeMultiColors[i]?.label ?? `Color ${i + 1}`}: ${c?.name ?? '?'}`)
-          .join(', ');
-        color1Hex = selectedMultiColors.map((c) => c?.hex ?? '#cccccc').join('|');
-      } else if (isRockInBox && selectedColor2) {
-        color2Name = selectedColor2.name;
-        color2Hex = selectedColor2.hex;
-      }
-      // Favorite customers (matched by the typed name) have their own uploaded image for every order
-      const matchedFavorite = await favoriteCustomerService.findByName(waitlistName);
-      const entry = await waitingListService.add(
-        waitlistName.trim(),
-        activeProduct?.name ?? '',
-        color1Name,
-        color1Hex,
-        color2Name,
-        color2Hex,
-        !!matchedFavorite?.imageUrl,
-      );
-      if (entry) {
-        setSubmitted(true);
-        const originalPrice = totalPrice ?? activeProduct?.priceNum ?? null;
-        const hasHalfOff = !!entry.avatarPicture && !entry.favoritePicture;
-        if (hasHalfOff) {
-          setHalfOffPrice(
-            originalPrice != null
-              ? { original: originalPrice, half: applyDiscounts(originalPrice, { halfOff: true }) }
-              : null,
-          );
-          setHalfOffPic(entry.avatarPicture ?? null);
-        }
-        // Favorite customers get a second popup after the half off one
-        const favorite = matchedFavorite;
-        if (favorite && favorite.discountPercent > 0) {
-          const pic = favorite.imageUrl ?? entry.avatarPicture ?? AVATAR_PICTURES[Math.floor(Math.random() * AVATAR_PICTURES.length)];
-          const popup = {
-            name: favorite.name,
-            percent: favorite.discountPercent,
-            pic,
-            original: originalPrice,
-            final: originalPrice != null
-              ? applyDiscounts(originalPrice, { halfOff: hasHalfOff, favoritePercent: favorite.discountPercent })
-              : null,
-          };
-          if (hasHalfOff) setPendingFavoritePopup(popup);
-          else setFavoritePopup(popup);
-        }
-      }
+  /** Every chosen color in words, e.g. "Gold" or "Cone 1: Gold / Cone 2: Glow". */
+  const colorSummary = hasMultiColors
+    ? selectedMultiColors.map((c, i) => `${activeMultiColors[i]?.label ?? `Color ${i + 1}`}: ${c?.name ?? '?'}`).join(' / ')
+    : [selectedColor?.name, isRockInBox ? selectedColor2?.name : undefined].filter(Boolean).join(' / ');
+
+  const placeOrder = async () => {
+    let color1Name = selectedColor?.name ?? '';
+    let color1Hex = selectedColor?.hex ?? '';
+    let color2Name: string | undefined;
+    let color2Hex: string | undefined;
+    if (hasMultiColors) {
+      // One "label: color" per part; parseMultiColorParts reads this back
+      color1Name = selectedMultiColors
+        .map((c, i) => `${activeMultiColors[i]?.label ?? `Color ${i + 1}`}: ${c?.name ?? '?'}`)
+        .join(', ');
+      color1Hex = storedHexes(selectedMultiColors.map((c) => c?.hex ?? '#cccccc'));
+    } else if (isRockInBox && selectedColor2) {
+      color2Name = selectedColor2.name;
+      color2Hex = selectedColor2.hex;
     }
+    // Favorite customers (matched by the typed name) have their own uploaded image for every order
+    const favorite = await favoriteCustomerService.findByName(waitlistName);
+    const entry = await waitingListService.add(
+      waitlistName.trim(),
+      activeProduct?.name ?? '',
+      color1Name,
+      color1Hex,
+      color2Name,
+      color2Hex,
+      !!favorite?.imageUrl,
+    );
+    if (!entry) return false;
+
+    setSubmitted(true);
+    const originalPrice = totalPrice ?? activeProduct?.priceNum ?? null;
+    const hasHalfOff = !!entry.avatarPicture && !entry.favoritePicture;
+    if (hasHalfOff) {
+      setHalfOffPrice(
+        originalPrice != null
+          ? { original: originalPrice, half: applyDiscounts(originalPrice, { halfOff: true }) }
+          : null,
+      );
+      setHalfOffPic(entry.avatarPicture ?? null);
+    }
+    // Favorite customers get a second popup after the half off one
+    if (favorite && favorite.discountPercent > 0) {
+      const pic = favorite.imageUrl ?? entry.avatarPicture ?? AVATAR_PICTURES[Math.floor(Math.random() * AVATAR_PICTURES.length)];
+      const popup = {
+        name: favorite.name,
+        percent: favorite.discountPercent,
+        pic,
+        original: originalPrice,
+        final: originalPrice != null
+          ? applyDiscounts(originalPrice, { halfOff: hasHalfOff, favoritePercent: favorite.discountPercent })
+          : null,
+      };
+      if (hasHalfOff) setPendingFavoritePopup(popup);
+      else setFavoritePopup(popup);
+    }
+    return true;
+  };
+
+  const handleWaitlistSubmit = async () => {
+    if (submittingRef.current || !waitlistName.trim() || containsNaughtyWord(waitlistName)) return;
+    if (isPreview) {
+      setSubmitted(true);
+      return;
+    }
+    submittingRef.current = true;
+    setSubmitting(true);
+    setSubmitError('');
+    let ok = false;
+    try {
+      ok = await placeOrder();
+    } catch (e) {
+      console.error('Error placing order:', e);
+    }
+    submittingRef.current = false;
+    setSubmitting(false);
+    if (!ok) setSubmitError('That didn’t work, so you’re not on the list yet. Check your internet and try again.');
+  };
+
+  const closeHalfOff = () => {
+    setHalfOffPic(null);
+    setHalfOffPrice(null);
+    setFavoritePopup(pendingFavoritePopup);
+    setPendingFavoritePopup(null);
+  };
+
+  // The theme editor's example popup leaves the keyboard to the editor. While a
+  // bigger popup is on top of the order popup, only the top one listens.
+  const bonusOpen = !!halfOffPic || !!favoritePopup;
+  const modalRef = useDialog(!!activeProduct && !isPreview && !bonusOpen, closeModal);
+  const halfOffRef = useDialog(!!halfOffPic, closeHalfOff);
+  const favoriteRef = useDialog(!!favoritePopup, () => setFavoritePopup(null));
+
+  // On phones the color list is longer than the screen: show the Next button
+  // once a color is picked.
+  const nextRef = useRef<HTMLButtonElement>(null);
+  const showNext = () => {
+    requestAnimationFrame(() => nextRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   };
 
   return (
@@ -584,10 +658,6 @@ export default function ProductsGrid() {
                 } ${isOOS ? 'bg-gray-200 opacity-75' : 'cursor-pointer'}`}
                 style={isSeasonalCard && !isOOS && seasonalBg ? { background: seasonalBg } : undefined}
                 onClick={() => { if (!isOOS) openProduct(displayProduct, isSeasonalCard); }}
-                role={isOOS ? undefined : 'button'}
-                tabIndex={isOOS ? -1 : 0}
-                onKeyDown={(e) => { if (e.key === 'Enter' && !isOOS) openProduct(displayProduct, isSeasonalCard); }}
-                aria-label={isOOS ? undefined : `View details for ${displayProduct.name}`}
               >
                 <div className="flex flex-col sm:flex-row">
                   {/* Image */}
@@ -695,7 +765,9 @@ export default function ProductsGrid() {
                         <button
                           data-part="products.details"
                           className={`text-xs font-semibold ${product.isMystery ? 'text-hex-muted' : 'text-hex-muted'} hover:underline`}
-                          onClick={(e) => { e.stopPropagation(); if (!isOOS) { setActiveProduct(displayProduct); setIsSeasonalModal(isSeasonalCard); } }}
+                          aria-label={`${w('products.details')} ${displayProduct.name}`}
+                          disabled={isOOS}
+                          onClick={(e) => { e.stopPropagation(); openProduct(displayProduct, isSeasonalCard); }}
                         >
                           {w('products.details')}
                         </button>
@@ -703,6 +775,7 @@ export default function ProductsGrid() {
                           <button
                             data-part="products.view"
                           className="btn-yellow text-sm"
+                            aria-label={`${w('products.view')} ${displayProduct.name}`}
                             onClick={(e) => { e.stopPropagation(); openProduct(displayProduct, isSeasonalCard); }}
                           >
                             {w('products.view')}
@@ -725,74 +798,15 @@ export default function ProductsGrid() {
                 key={item.id}
                 data-part="products.card"
                 className={`card-hex overflow-hidden group ${isCustomOOS ? 'bg-gray-200 opacity-75' : 'cursor-pointer'}`}
-                onClick={() => {
-                  if (isCustomOOS) return;
-                  const p: Product = {
-                    id: item.id,
-                    name: item.name,
-                    tagline: item.description,
-                    description: item.description,
-                    price: item.price,
-                    priceNum: item.priceNum,
-                    color: 'Custom',
-                    colorHex: '#D4AF37',
-                    waitTime: item.waitTime,
-                    badge: item.badge ?? null,
-                    badgeColor: item.badgeColor ?? '',
-                    specs: [
-                      { label: 'Wait', value: item.waitTime },
-                      { label: 'Material', value: 'PLA+ Filament' },
-                      ...(item.multiColors && item.multiColors.length > 0
-                        ? item.multiColors.map((mc) => ({ label: 'Color Option', value: mc.label }))
-                        : []),
-                    ],
-                    image: item.image ?? undefined,
-                  };
-                  openProduct(p, false);
-                  if (item.multiColors && item.multiColors.length > 0) {
-                    setActiveMultiColors(item.multiColors.filter(c => c.label.trim()));
-                    setSelectedMultiColors(new Array(item.multiColors.filter(c => c.label.trim()).length).fill(null));
-                  }
-                }}
-                role={isCustomOOS ? undefined : 'button'}
-                tabIndex={isCustomOOS ? -1 : 0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !isCustomOOS) {
-                    const p: Product = {
-                      id: item.id,
-                      name: item.name,
-                      tagline: item.description,
-                      description: item.description,
-                      price: item.price,
-                      priceNum: item.priceNum,
-                      color: 'Custom',
-                      colorHex: '#D4AF37',
-                      waitTime: item.waitTime,
-                      badge: item.badge ?? null,
-                      badgeColor: item.badgeColor ?? '',
-                      specs: [
-                        { label: 'Wait', value: item.waitTime },
-                        { label: 'Material', value: 'PLA+ Filament' },
-                        ...(item.multiColors && item.multiColors.length > 0
-                          ? item.multiColors.map((mc) => ({ label: 'Color Option', value: mc.label }))
-                          : []),
-                      ],
-                      image: item.image ?? undefined,
-                    };
-                    openProduct(p, false);
-                    if (item.multiColors && item.multiColors.length > 0) {
-                      setActiveMultiColors(item.multiColors.filter(c => c.label.trim()));
-                      setSelectedMultiColors(new Array(item.multiColors.filter(c => c.label.trim()).length).fill(null));
-                    }
-                  }
-                }}
-                aria-label={isCustomOOS ? undefined : `View details for ${item.name}`}
+                onClick={() => { if (!isCustomOOS) openCustomItem(item); }}
               >
                 <div className="flex flex-col sm:flex-row">
                   <div className="sm:w-56 flex-shrink-0 p-6">
                     <div className="aspect-square product-img-wrap">
                       {item.image ? (
                         <img
+                          loading="lazy"
+                          decoding="async"
                           src={item.image}
                           alt={`${item.name} product`}
                           className="w-full h-full object-contain p-3 transition-transform duration-500 group-hover:scale-105"
@@ -869,35 +883,8 @@ export default function ProductsGrid() {
                         <button
                           data-part="products.view"
                           className="btn-yellow text-sm"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            const p: Product = {
-                              id: item.id,
-                              name: item.name,
-                              tagline: item.description,
-                              description: item.description,
-                              price: item.price,
-                              priceNum: item.priceNum,
-                              color: 'Custom',
-                              colorHex: '#D4AF37',
-                              waitTime: item.waitTime,
-                              badge: item.badge ?? null,
-                              badgeColor: item.badgeColor ?? '',
-                              specs: [
-                                { label: 'Wait', value: item.waitTime },
-                                { label: 'Material', value: 'PLA+ Filament' },
-                                ...(item.multiColors && item.multiColors.length > 0
-                                  ? item.multiColors.map((mc) => ({ label: 'Color Option', value: mc.label }))
-                                  : []),
-                              ],
-                              image: item.image ?? undefined,
-                            };
-                            openProduct(p, false);
-                            if (item.multiColors && item.multiColors.length > 0) {
-                              setActiveMultiColors(item.multiColors.filter(c => c.label.trim()));
-                              setSelectedMultiColors(new Array(item.multiColors.filter(c => c.label.trim()).length).fill(null));
-                            }
-                          }}
+                          aria-label={`${w('products.view')} ${item.name}`}
+                          onClick={(e) => { e.stopPropagation(); openCustomItem(item); }}
                         >
                           {w('products.view')}
                         </button>
@@ -931,10 +918,6 @@ export default function ProductsGrid() {
                 className={`reveal card-hex overflow-hidden group mystery-card seasonal-card ${isOOS ? 'bg-gray-200 opacity-75' : 'cursor-pointer'}`}
                 style={!isOOS && seasonalBg ? { background: seasonalBg } : undefined}
                 onClick={() => { if (!isOOS) openProduct(displayProduct, true); }}
-                role={isOOS ? undefined : 'button'}
-                tabIndex={isOOS ? -1 : 0}
-                onKeyDown={(e) => { if (e.key === 'Enter' && !isOOS) openProduct(displayProduct, true); }}
-                aria-label={isOOS ? undefined : `View details for ${displayProduct.name}`}
               >
                 <div className="flex flex-col sm:flex-row">
                   {/* Image */}
@@ -991,13 +974,16 @@ export default function ProductsGrid() {
                       <div className="flex items-center gap-2">
                         <button
                           className="text-xs font-semibold text-hex-muted hover:underline"
-                          onClick={(e) => { e.stopPropagation(); if (!isOOS) { setActiveProduct(displayProduct); setIsSeasonalModal(true); } }}
+                          aria-label={`Details ${displayProduct.name}`}
+                          disabled={isOOS}
+                          onClick={(e) => { e.stopPropagation(); openProduct(displayProduct, true); }}
                         >
                           Details
                         </button>
                         {holidayOverride && !isOOS && (
                           <button
                             className="btn-yellow text-sm"
+                            aria-label={`View ${displayProduct.name}`}
                             onClick={(e) => { e.stopPropagation(); openProduct(displayProduct, true); }}
                           >
                             View
@@ -1022,11 +1008,16 @@ export default function ProductsGrid() {
       {halfOffPic && (
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center p-4"
-          onClick={() => { setHalfOffPic(null); setFavoritePopup(pendingFavoritePopup); setPendingFavoritePopup(null); }}
+          onClick={closeHalfOff}
         >
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
           <div
-            className="relative bg-white rounded-3xl shadow-2xl p-8 max-w-sm w-full text-center"
+            ref={halfOffRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Half off"
+            tabIndex={-1}
+            className="pi3d-popup relative bg-white rounded-3xl shadow-2xl p-8 max-w-sm w-full text-center outline-none"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="w-32 h-32 rounded-full overflow-hidden mx-auto mb-4 border-4 border-hex-purple bg-gray-100">
@@ -1047,7 +1038,7 @@ export default function ProductsGrid() {
                 </span>
               </div>
             )}
-            <button className="btn-yellow px-8 py-3" onClick={() => { setHalfOffPic(null); setHalfOffPrice(null); setFavoritePopup(pendingFavoritePopup); setPendingFavoritePopup(null); }}>
+            <button className="btn-yellow px-8 py-3" onClick={closeHalfOff}>
               Awesome!
             </button>
           </div>
@@ -1062,7 +1053,12 @@ export default function ProductsGrid() {
         >
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
           <div
-            className="relative bg-white rounded-3xl shadow-2xl p-8 max-w-sm w-full text-center"
+            ref={favoriteRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Favorite customer"
+            tabIndex={-1}
+            className="pi3d-popup relative bg-white rounded-3xl shadow-2xl p-8 max-w-sm w-full text-center outline-none"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="w-32 h-32 rounded-full overflow-hidden mx-auto mb-4 border-4 border-hex-purple bg-gray-100">
@@ -1100,7 +1096,12 @@ export default function ProductsGrid() {
 
           <div
             ref={modalRef}
-            className={`relative w-full max-w-lg rounded-3xl overflow-hidden shadow-2xl ${
+            role="dialog"
+            aria-modal={!isPreview}
+            aria-label={activeProduct.name}
+            tabIndex={-1}
+            data-part={part('popup.panel')}
+            className={`pi3d-popup relative w-full max-w-lg rounded-3xl overflow-hidden shadow-2xl outline-none ${
               activeProduct.isMystery ? 'mystery-card' : 'bg-white'
             } ${isSeasonalModal ? 'seasonal-popup' : ''}`}
             onClick={(e) => e.stopPropagation()}
@@ -1114,7 +1115,7 @@ export default function ProductsGrid() {
           >
             {/* Close */}
             <button
-              className="absolute top-4 right-4 z-10 w-7 h-7 rounded-full bg-black/10 flex items-center justify-center text-xs font-bold hover:bg-black/20 transition-colors"
+              className="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-black/10 flex items-center justify-center text-sm font-bold hover:bg-black/20 transition-colors"
               onClick={closeModal}
               aria-label="Close"
               style={{ color: activeProduct.isMystery ? 'white' : 'var(--color-dark)' }}
@@ -1131,7 +1132,7 @@ export default function ProductsGrid() {
                       <span className="text-7xl relative z-10" style={{ filter: 'grayscale(1) brightness(0)' }}>❓</span>
                     </div>
                   ) : (
-                    <div className="w-48 h-48 product-img-wrap">
+                    <div data-part={part('popup.picture')} className="w-48 h-48 product-img-wrap">
                       <AppImage
                         src={activeProduct.image ?? '/assets/images/IMG_1714-1775094059596.png'}
                         alt={`${activeProduct.name} detail view`}
@@ -1149,10 +1150,10 @@ export default function ProductsGrid() {
                       {activeProduct.badge}
                     </span>
                   )}
-                  <h2 className={`font-display text-3xl font-bold mb-2 ${activeProduct.isMystery ? 'text-hex-dark' : 'text-hex-dark'}`}>
+                  <h2 data-part={part('popup.title')} className={`font-display text-3xl font-bold mb-2 ${activeProduct.isMystery ? 'text-hex-dark' : 'text-hex-dark'}`}>
                     {activeProduct.name}
                   </h2>
-                  <p className={`text-sm leading-relaxed mb-6 ${activeProduct.isMystery ? 'text-hex-muted' : 'text-hex-muted'}`}>
+                  <p data-part={part('popup.text')} className={`text-sm leading-relaxed mb-6 ${activeProduct.isMystery ? 'text-hex-muted' : 'text-hex-muted'}`}>
                     {activeProduct.description}
                   </p>
 
@@ -1160,6 +1161,7 @@ export default function ProductsGrid() {
                     {activeProduct.specs.filter((spec) => spec.label !== 'Color' && spec.label !== 'Size' && spec.label !== 'Color Option').map((spec) => (
                       <div
                         key={spec.label}
+                        data-part={part('popup.info')}
                         className="modal-spec-card rounded-2xl p-3"
                         style={{
                           background: 'var(--bg-card)',
@@ -1176,12 +1178,13 @@ export default function ProductsGrid() {
                   </div>
 
                   <div className="flex items-center justify-between">
-                    <span className="price-badge text-xl">
+                    <span data-part={part('popup.price')} className="price-badge text-xl">
                       {activeProduct.price}
                     </span>
                     {!activeProduct.isMystery && (
                       <button
-                        className="btn-yellow text-base py-3"
+                        data-part={part('popup.button')}
+                    className="btn-yellow text-base py-3"
                         onClick={() => {
                           if (hasMultiColors) {
                             setMultiColorStep(0);
@@ -1191,7 +1194,7 @@ export default function ProductsGrid() {
                           }
                         }}
                       >
-                        Buy
+                        {w('popup.buy')}
                       </button>
                     )}
                   </div>
@@ -1203,6 +1206,7 @@ export default function ProductsGrid() {
             {modalStep === 'multicolor' && activeMultiColors.length > 0 && (
               <div className="p-8">
                 <button
+                  data-part={part('popup.back')}
                   className="text-xs font-semibold text-hex-muted hover:text-hex-dark mb-6 flex items-center gap-1"
                   onClick={() => {
                     if (multiColorStep === 0) {
@@ -1212,18 +1216,18 @@ export default function ProductsGrid() {
                     }
                   }}
                 >
-                  ← Back
+                  {w('popup.back')}
                 </button>
                 <div className="flex items-center gap-2 mb-1">
-                  <h2 className="font-display text-2xl font-bold text-hex-dark">
+                  <h2 data-part={part('popup.title')} className="font-display text-2xl font-bold text-hex-dark">
                     Choose {activeMultiColors[multiColorStep]?.label}
                   </h2>
                 </div>
-                <p className="text-sm text-hex-muted mb-1">
+                <p data-part={part('popup.text')} className="text-sm text-hex-muted mb-1">
                   Step {multiColorStep + 1} of {activeMultiColors.length}
                 </p>
-                <p className="text-sm text-hex-muted mb-6">
-                  Special colors are +$2
+                <p data-part={part('popup.text')} className="text-sm text-hex-muted mb-6">
+                  {w('popup.colorNote')}
                 </p>
 
                 <div className="grid grid-cols-2 gap-3 mb-8">
@@ -1234,30 +1238,31 @@ export default function ProductsGrid() {
                       <button
                         key={color.name}
                         onClick={() => {
-                          if (!isColorOOS) {
-                            const updated = [...selectedMultiColors];
-                            updated[multiColorStep] = color;
-                            setSelectedMultiColors(updated);
-                          }
+                          const updated = [...selectedMultiColors];
+                          updated[multiColorStep] = color;
+                          setSelectedMultiColors(updated);
+                          showNext();
                         }}
+                        aria-pressed={currentSelection?.name === color.name}
                         disabled={isColorOOS}
-                        className={`flex items-center gap-3 p-3 rounded-2xl border-2 transition-all text-left ${
+                        data-part={part('popup.choice')}
+                      className={`flex items-center gap-3 p-3 rounded-2xl border-2 transition-all text-left ${
                           isColorOOS
                             ? 'border-gray-200 bg-gray-100 opacity-60 cursor-not-allowed'
                             : currentSelection?.name === color.name
-                            ? 'border-hex-dark bg-hex-dark/5' :'border-transparent bg-gray-50 hover:border-gray-200'
+                            ? 'pi3d-chosen border-hex-dark bg-hex-dark/5' : 'border-transparent bg-gray-50 hover:border-gray-200'
                         }`}
                       >
                         <span
                           className="color-swatch w-7 h-7 rounded-full flex-shrink-0 border-2 border-white shadow"
                           style={{ background: color.hex }}
                         />
-                        <span className={`text-sm font-semibold ${isColorOOS ? 'text-red-400' : 'text-hex-dark'}`}>
+                        <span data-part={part('popup.choiceName')} className={`text-sm font-semibold ${isColorOOS ? 'text-red-400' : 'text-hex-dark'}`}>
                           {color.name}
                           {isColorOOS && <span className="block text-[10px] font-bold text-red-500">Out of Stock</span>}
                         </span>
                         {!isColorOOS && color.upcharge > 0 && (
-                          <span className="ml-auto text-xs font-bold text-hex-purple">+${color.upcharge}</span>
+                          <span data-part={part('popup.extra')} className="ml-auto text-xs font-bold text-hex-purple">+${color.upcharge}</span>
                         )}
                       </button>
                     );
@@ -1265,7 +1270,9 @@ export default function ProductsGrid() {
                 </div>
 
                 <button
-                  className="btn-yellow w-full text-base py-3 disabled:opacity-40 disabled:cursor-not-allowed"
+                  data-part={part('popup.button')}
+                    className="btn-yellow w-full text-base py-3 disabled:opacity-40 disabled:cursor-not-allowed"
+                  ref={nextRef}
                   disabled={!selectedMultiColors[multiColorStep]}
                   onClick={() => {
                     if (!selectedMultiColors[multiColorStep]) return;
@@ -1276,7 +1283,7 @@ export default function ProductsGrid() {
                     }
                   }}
                 >
-                  {multiColorStep < activeMultiColors.length - 1 ? 'Next →' : 'Next →'}
+                  {w('popup.next')}
                 </button>
               </div>
             )}
@@ -1285,16 +1292,17 @@ export default function ProductsGrid() {
             {modalStep === 'color' && (
               <div className="p-8">
                 <button
+                  data-part={part('popup.back')}
                   className="text-xs font-semibold text-hex-muted hover:text-hex-dark mb-6 flex items-center gap-1"
                   onClick={() => setModalStep('detail')}
                 >
-                  ← Back
+                  {w('popup.back')}
                 </button>
-                <h2 className="font-display text-2xl font-bold text-hex-dark mb-1">
-                  {isRockInBox ? 'Choose Head Color' : 'Choose Your Color'}
+                <h2 data-part={part('popup.title')} className="font-display text-2xl font-bold text-hex-dark mb-1">
+                  {isRockInBox ? 'Choose Head Color' : w('popup.colorTitle')}
                 </h2>
-                <p className="text-sm text-hex-muted mb-6">
-                  Special colors are +$2
+                <p data-part={part('popup.text')} className="text-sm text-hex-muted mb-6">
+                  {w('popup.colorNote')}
                 </p>
 
                 <div className="grid grid-cols-2 gap-3 mb-8">
@@ -1303,25 +1311,27 @@ export default function ProductsGrid() {
                     return (
                     <button
                       key={color.name}
-                      onClick={() => { if (!isColorOOS) setSelectedColor(color); }}
+                      onClick={() => { setSelectedColor(color); showNext(); }}
+                      aria-pressed={selectedColor?.name === color.name}
                       disabled={isColorOOS}
+                      data-part={part('popup.choice')}
                       className={`flex items-center gap-3 p-3 rounded-2xl border-2 transition-all text-left ${
                         isColorOOS
                           ? 'border-gray-200 bg-gray-100 opacity-60 cursor-not-allowed'
                           : selectedColor?.name === color.name
-                          ? 'border-hex-dark bg-hex-dark/5' :'border-transparent bg-gray-50 hover:border-gray-200'
+                          ? 'pi3d-chosen border-hex-dark bg-hex-dark/5' : 'border-transparent bg-gray-50 hover:border-gray-200'
                       }`}
                     >
                       <span
                         className="color-swatch w-7 h-7 rounded-full flex-shrink-0 border-2 border-white shadow"
                         style={{ background: color.hex }}
                       />
-                      <span className={`text-sm font-semibold ${isColorOOS ? 'text-red-400' : 'text-hex-dark'}`}>
+                      <span data-part={part('popup.choiceName')} className={`text-sm font-semibold ${isColorOOS ? 'text-red-400' : 'text-hex-dark'}`}>
                         {color.name}
                         {isColorOOS && <span className="block text-[10px] font-bold text-red-500">Out of Stock</span>}
                       </span>
                       {!isColorOOS && color.upcharge > 0 && (
-                        <span className="ml-auto text-xs font-bold text-hex-purple">+${color.upcharge}</span>
+                        <span data-part={part('popup.extra')} className="ml-auto text-xs font-bold text-hex-purple">+${color.upcharge}</span>
                       )}
                     </button>
                     );
@@ -1329,11 +1339,13 @@ export default function ProductsGrid() {
                 </div>
 
                 <button
-                  className="btn-yellow w-full text-base py-3 disabled:opacity-40 disabled:cursor-not-allowed"
+                  data-part={part('popup.button')}
+                    className="btn-yellow w-full text-base py-3 disabled:opacity-40 disabled:cursor-not-allowed"
+                  ref={nextRef}
                   disabled={!selectedColor}
                   onClick={() => { if (selectedColor) setModalStep(isRockInBox ? 'color2' : 'confirm'); }}
                 >
-                  Next →
+                  {w('popup.next')}
                 </button>
               </div>
             )}
@@ -1342,16 +1354,17 @@ export default function ProductsGrid() {
             {modalStep === 'color2' && (
               <div className="p-8">
                 <button
+                  data-part={part('popup.back')}
                   className="text-xs font-semibold text-hex-muted hover:text-hex-dark mb-6 flex items-center gap-1"
                   onClick={() => setModalStep('color')}
                 >
-                  ← Back
+                  {w('popup.back')}
                 </button>
-                <h2 className="font-display text-2xl font-bold text-hex-dark mb-1">
+                <h2 data-part={part('popup.title')} className="font-display text-2xl font-bold text-hex-dark mb-1">
                   Choose Box Color
                 </h2>
-                <p className="text-sm text-hex-muted mb-6">
-                  Special colors are +$2
+                <p data-part={part('popup.text')} className="text-sm text-hex-muted mb-6">
+                  {w('popup.colorNote')}
                 </p>
 
                 <div className="grid grid-cols-2 gap-3 mb-8">
@@ -1360,25 +1373,27 @@ export default function ProductsGrid() {
                     return (
                     <button
                       key={color.name}
-                      onClick={() => { if (!isColorOOS) setSelectedColor2(color); }}
+                      onClick={() => { setSelectedColor2(color); showNext(); }}
+                      aria-pressed={selectedColor2?.name === color.name}
                       disabled={isColorOOS}
+                      data-part={part('popup.choice')}
                       className={`flex items-center gap-3 p-3 rounded-2xl border-2 transition-all text-left ${
                         isColorOOS
                           ? 'border-gray-200 bg-gray-100 opacity-60 cursor-not-allowed'
                           : selectedColor2?.name === color.name
-                          ? 'border-hex-dark bg-hex-dark/5' :'border-transparent bg-gray-50 hover:border-gray-200'
+                          ? 'pi3d-chosen border-hex-dark bg-hex-dark/5' : 'border-transparent bg-gray-50 hover:border-gray-200'
                       }`}
                     >
                       <span
                         className="color-swatch w-7 h-7 rounded-full flex-shrink-0 border-2 border-white shadow"
                         style={{ background: color.hex }}
                       />
-                      <span className={`text-sm font-semibold ${isColorOOS ? 'text-red-400' : 'text-hex-dark'}`}>
+                      <span data-part={part('popup.choiceName')} className={`text-sm font-semibold ${isColorOOS ? 'text-red-400' : 'text-hex-dark'}`}>
                         {color.name}
                         {isColorOOS && <span className="block text-[10px] font-bold text-red-500">Out of Stock</span>}
                       </span>
                       {!isColorOOS && color.upcharge > 0 && (
-                        <span className="ml-auto text-xs font-bold text-hex-purple">+${color.upcharge}</span>
+                        <span data-part={part('popup.extra')} className="ml-auto text-xs font-bold text-hex-purple">+${color.upcharge}</span>
                       )}
                     </button>
                     );
@@ -1386,11 +1401,13 @@ export default function ProductsGrid() {
                 </div>
 
                 <button
-                  className="btn-yellow w-full text-base py-3 disabled:opacity-40 disabled:cursor-not-allowed"
+                  data-part={part('popup.button')}
+                    className="btn-yellow w-full text-base py-3 disabled:opacity-40 disabled:cursor-not-allowed"
+                  ref={nextRef}
                   disabled={!selectedColor2}
                   onClick={() => { if (selectedColor2) setModalStep('confirm'); }}
                 >
-                  Next →
+                  {w('popup.next')}
                 </button>
               </div>
             )}
@@ -1398,6 +1415,13 @@ export default function ProductsGrid() {
             {/* ── STEP: CONFIRM PRICE ── */}
             {modalStep === 'confirm' && (hasMultiColors ? selectedMultiColors.every(Boolean) : !!selectedColor) && (
               <div className="p-8 text-center">
+                <button
+                  data-part={part('popup.back')}
+                  className="text-xs font-semibold text-hex-muted hover:text-hex-dark mb-6 flex items-center gap-1"
+                  onClick={() => setModalStep(hasMultiColors ? 'multicolor' : isRockInBox ? 'color2' : 'color')}
+                >
+                  {w('popup.back')}
+                </button>
                 <div className="color-swatch w-16 h-16 rounded-full mx-auto mb-6 flex items-center justify-center overflow-hidden relative"
                   style={
                     hasMultiColors
@@ -1419,17 +1443,14 @@ export default function ProductsGrid() {
                     <span className="text-2xl">💰</span>
                   )}
                 </div>
-                <h2 className="font-display text-2xl font-bold text-hex-dark mb-3">
-                  Are you willing to pay?
+                <h2 data-part={part('popup.title')} className="font-display text-2xl font-bold text-hex-dark mb-3">
+                  {w('popup.priceTitle')}
                 </h2>
-                <p className="text-hex-muted text-sm mb-2">
-                  {activeProduct?.name} —{' '}
-                  {hasMultiColors
-                    ? selectedMultiColors.map((c, i) => `${activeMultiColors[i]?.label ?? `Color ${i + 1}`}: ${c?.name ?? '?'}`).join(' / ')
-                    : `${selectedColor?.name}${isRockInBox && selectedColor2 ? ` / ${selectedColor2.name}` : ''}`}
+                <p data-part={part('popup.text')} className="text-hex-muted text-sm mb-2">
+                  {activeProduct?.name} — {colorSummary}
                 </p>
                 <div className="my-6">
-                  <span className="price-badge text-3xl">
+                  <span data-part={part('popup.price')} className="price-badge text-3xl">
                     ${totalPrice}
                   </span>
                   {(() => {
@@ -1437,7 +1458,7 @@ export default function ProductsGrid() {
                       const upchargeTotal = selectedMultiColors.reduce((sum, c) => sum + (c?.upcharge ?? 0), 0);
                       if (upchargeTotal > 0) {
                         return (
-                          <p className="text-xs text-hex-muted mt-2">
+                          <p data-part={part('popup.text')} className="text-xs text-hex-muted mt-2">
                             Base ${activeProduct?.priceNum} + ${upchargeTotal} color upcharge
                           </p>
                         );
@@ -1446,7 +1467,7 @@ export default function ProductsGrid() {
                     }
                     if (selectedColor && (selectedColor.upcharge > 0 || (isRockInBox && selectedColor2 && selectedColor2.upcharge > 0))) {
                       return (
-                        <p className="text-xs text-hex-muted mt-2">
+                        <p data-part={part('popup.text')} className="text-xs text-hex-muted mt-2">
                           Base ${activeProduct?.priceNum}{selectedColor.upcharge > 0 ? ` + $${selectedColor.upcharge} head color` : ''}{isRockInBox && selectedColor2 && selectedColor2.upcharge > 0 ? ` + $${selectedColor2.upcharge} box color` : ''}
                         </p>
                       );
@@ -1456,16 +1477,18 @@ export default function ProductsGrid() {
                 </div>
                 <div className="flex gap-3">
                   <button
+                    data-part={part('popup.no')}
                     className="btn-ghost flex-1 text-base py-3"
                     onClick={() => setModalStep('rejected')}
                   >
-                    No
+                    {w('popup.no')}
                   </button>
                   <button
+                    data-part={part('popup.button')}
                     className="btn-yellow flex-1 text-base py-3"
                     onClick={() => setModalStep('waitlist')}
                   >
-                    Yes
+                    {w('popup.yes')}
                   </button>
                 </div>
               </div>
@@ -1481,38 +1504,46 @@ export default function ProductsGrid() {
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
                       </svg>
                     </div>
-                    <h2 className="font-display text-2xl font-bold text-hex-dark mb-2">
-                      You&apos;re on the list!
+                    <h2 data-part={part('popup.title')} className="font-display text-2xl font-bold text-hex-dark mb-2">
+                      {w('popup.doneTitle')}
                     </h2>
-                    <p className="text-hex-muted text-sm mb-6">
-                      We&apos;ll start printing your <strong>{activeProduct?.name}</strong> in{' '}
-                      {hasMultiColors
-                        ? selectedMultiColors.map((c, i) => `${activeMultiColors[i]?.label ?? `Color ${i + 1}`}: ${c?.name ?? '?'}`).join(', ')
-                        : <strong>{selectedColor?.name}</strong>
-                      }{' '}
-                      when it&apos;s your turn.
+                    <p data-part={part('popup.text')} className="text-hex-muted text-sm mb-6">
+                      We&apos;ll start printing your <strong>{activeProduct?.name}</strong> in <strong>{colorSummary}</strong> when it&apos;s your turn.
                     </p>
-                    <button className="btn-yellow px-8 py-3" onClick={closeModal}>
-                      Back to Shop
+                    <button data-part={part('popup.button')}
+                    className="btn-yellow px-8 py-3" onClick={closeModal}>
+                      {w('popup.doneButton')}
                     </button>
                   </>
                 ) : (
                   <>
+                    <button
+                      data-part={part('popup.back')}
+                      className="text-xs font-semibold text-hex-muted hover:text-hex-dark mb-6 flex items-center gap-1"
+                      onClick={() => setModalStep('confirm')}
+                    >
+                      {w('popup.back')}
+                    </button>
                     <div className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center mx-auto mb-4 text-3xl">
                       📋
                     </div>
-                    <h2 className="font-display text-2xl font-bold text-hex-dark mb-2">
-                      Join the Waiting List
+                    <h2 data-part={part('popup.title')} className="font-display text-2xl font-bold text-hex-dark mb-2">
+                      {w('popup.nameTitle')}
                     </h2>
-                    <p className="text-hex-muted text-sm mb-6">
-                      Enter your name to reserve your spot.
+                    <p data-part={part('popup.text')} className="text-hex-muted text-sm mb-6">
+                      {w('popup.nameNote')}
                     </p>
                     <input
                       type="text"
                       placeholder="Your name"
+                      aria-label="Your name"
+                      autoComplete="name"
+                      maxLength={60}
+                      autoFocus={!isPreview}
                       value={waitlistName}
                       onChange={(e) => setWaitlistName(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Enter') handleWaitlistSubmit(); }}
+                      data-part={part('popup.field')}
                       className="w-full border-2 border-gray-200 rounded-2xl px-4 py-3 text-sm font-semibold text-hex-dark focus:outline-none focus:border-hex-dark mb-4"
                     />
                     {containsNaughtyWord(waitlistName) && (
@@ -1520,12 +1551,16 @@ export default function ProductsGrid() {
                         POTTY MOUTH
                       </p>
                     )}
+                    {submitError && (
+                      <p role="alert" className="text-red-600 text-sm font-semibold mb-4">{submitError}</p>
+                    )}
                     <button
-                      className="btn-yellow w-full text-base py-3 disabled:opacity-40 disabled:cursor-not-allowed"
-                      disabled={!waitlistName.trim() || containsNaughtyWord(waitlistName)}
+                      data-part={part('popup.button')}
+                    className="btn-yellow w-full text-base py-3 disabled:opacity-40 disabled:cursor-not-allowed"
+                      disabled={submitting || !waitlistName.trim() || containsNaughtyWord(waitlistName)}
                       onClick={handleWaitlistSubmit}
                     >
-                      Add Me to the List
+                      {submitting ? 'Adding you…' : w('popup.add')}
                     </button>
                   </>
                 )}
@@ -1535,11 +1570,19 @@ export default function ProductsGrid() {
             {/* ── STEP: REJECTED ── */}
             {modalStep === 'rejected' && (
               <div className="p-8 text-center">
-                <h2 className="font-display text-3xl font-bold text-hex-dark mb-3">
-                  Come back when you&apos;re ready
+                <button
+                  data-part={part('popup.back')}
+                  className="text-xs font-semibold text-hex-muted hover:text-hex-dark mb-6 flex items-center gap-1"
+                  onClick={() => setModalStep('confirm')}
+                >
+                  {w('popup.back')}
+                </button>
+                <h2 data-part={part('popup.title')} className="font-display text-3xl font-bold text-hex-dark mb-3">
+                  {w('popup.noTitle')}
                 </h2>
-                <Link href="/homepage" className="btn-yellow inline-block px-8 py-3 text-base">
-                  Back to Main Menu
+                <Link href="/homepage" data-part={part('popup.button')}
+                    className="btn-yellow inline-block px-8 py-3 text-base">
+                  {w('popup.noButton')}
                 </Link>
               </div>
             )}

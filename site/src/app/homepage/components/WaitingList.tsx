@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { waitingListService, WaitlistEntry, getInitials, parseMultiColorParts } from '@/lib/services/waitingListService';
 import { favoriteCustomerService, FavoriteCustomer, normalizeName, applyDiscounts } from '@/lib/services/favoriteCustomerService';
+import { colorsUpcharge } from '@/lib/colors';
 import { createClient } from '@/lib/supabase/client';
 import { useDesign, useWords } from '@/components/DesignShell';
 
@@ -27,8 +28,6 @@ const PRODUCT_PRICES: Record<string, number> = {
   'Shrektopus': 14
 };
 
-const EXPENSIVE_COLORS = new Set(['Galactic', 'Gold', 'Purple Fade', 'Glow', 'Clear', 'Green Fade', 'Gold Fade', 'Red Fade']);
-
 const DISPLAY_COLORS = [
   '#C53030', '#C05621', '#B7791F', '#276749',
   '#2B6CB0', '#6B46C1', '#B83280', '#0987A0',
@@ -37,6 +36,13 @@ const DISPLAY_COLORS = [
   '#E53E3E', '#D69E2E', '#48BB78', '#63B3ED',
   '#D53F8C', '#DD6B20', '#68D391', '#4299E1',
 ];
+
+/** The same color for an order every time it's shown. */
+function displayColor(id: string): string {
+  let n = 0;
+  for (const ch of id) n = (n * 31 + ch.charCodeAt(0)) >>> 0;
+  return DISPLAY_COLORS[n % DISPLAY_COLORS.length];
+}
 
 async function loadCustomPricesFromSupabase(): Promise<Record<string, number>> {
   try {
@@ -60,12 +66,15 @@ export default function WaitingList() {
   const isOld = design === 'old';
   const [list, setList] = useState<WaitlistEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [customPrices, setCustomPrices] = useState<Record<string, number>>({});
   const [favorites, setFavorites] = useState<FavoriteCustomer[]>([]);
 
   const fetchList = useCallback(async () => {
-    const data = await waitingListService.getAll();
-    setList(data);
+    const data = await waitingListService.load();
+    // After a failed refresh, keep showing the list we already have
+    if (data) setList(data);
+    setFailed(!data);
     setLoading(false);
   }, []);
 
@@ -105,10 +114,12 @@ export default function WaitingList() {
     };
   }, [fetchList, fetchFavorites]);
 
-  // Assign a random display color to each entry
-  const displayColors = useMemo(() => {
-    return list.map(() => DISPLAY_COLORS[Math.floor(Math.random() * DISPLAY_COLORS.length)]);
-  }, [list]);
+  const couldNotLoad = failed && list.length === 0;
+  const countLine = loading
+    ? 'Loading…'
+    : couldNotLoad
+    ? ''
+    : w('waitlist.count').replace(/\{count\}/g, `${list.length} ${list.length === 1 ? 'person' : 'people'}`);
 
   return (
     <section id="waitlist" className={isOld ? 'py-16 px-5 md:px-8' : 'py-24 px-5 md:px-8'}>
@@ -123,7 +134,7 @@ export default function WaitingList() {
               {w('waitlist.title')}
             </h2>
             <p data-part="waitlist.count" className="text-hex-muted text-base max-w-sm mx-auto">
-              {loading ? 'Loading…' : w('waitlist.count').replace(/\{count\}/g, `${list.length} ${list.length === 1 ? 'person' : 'people'}`)}
+              {countLine}
             </p>
           </div>
         ) : (
@@ -137,7 +148,7 @@ export default function WaitingList() {
               </h2>
             </div>
             <p data-part="waitlist.count" className="text-hex-muted text-base max-w-xs md:text-right">
-              {loading ? 'Loading…' : w('waitlist.count').replace(/\{count\}/g, `${list.length} ${list.length === 1 ? 'person' : 'people'}`)}
+              {countLine}
             </p>
           </div>
         )}
@@ -149,7 +160,13 @@ export default function WaitingList() {
               {w('waitlist.loading')}
             </div>
           )}
-          {!loading && list.length === 0 && (
+          {!loading && couldNotLoad && (
+            <div className="text-center py-16 text-hex-muted text-sm flex flex-col items-center gap-4">
+              The waiting list didn’t load. Check your internet and try again.
+              <button type="button" className="btn-ghost" onClick={fetchList}>Try again</button>
+            </div>
+          )}
+          {!loading && !failed && list.length === 0 && (
             <div className="text-center py-16 text-hex-muted text-sm">
               {w('waitlist.empty')}
             </div>
@@ -159,11 +176,9 @@ export default function WaitingList() {
             const multiParts = parseMultiColorParts(entry.colorName, entry.colorHex);
             // Look up price from static map first, then fall back to custom items map
             const basePrice = PRODUCT_PRICES[entry.product] ?? customPrices[entry.product] ?? null;
-            let productPrice = basePrice;
-            if (productPrice !== null && entry.colorName && EXPENSIVE_COLORS.has(entry.colorName)) {
-              productPrice += 2;
-            }
-            const avatarBg = displayColors[idx] ?? entry.avatarColor;
+            // Same total the customer agreed to: every special color counts
+            const productPrice = basePrice === null ? null : basePrice + colorsUpcharge(entry.colorName, entry.colorName2);
+            const avatarBg = displayColor(entry.id);
             const favorite = favorites.find((f) => normalizeName(f.name) === normalizeName(entry.name) && f.discountPercent > 0) ?? null;
             const anyFavorite = favorites.find((f) => normalizeName(f.name) === normalizeName(entry.name)) ?? null;
             // A favorite's own uploaded image always overwrites a random half off image
@@ -185,12 +200,14 @@ export default function WaitingList() {
                   <div className="wl-avatar">
                     <div
                       className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white overflow-hidden${anyFavorite ? ' wl-favorite-avatar' : ''}`}
-                      style={avatarPic ? { background: avatarBg } : { background: avatarBg }}
+                      style={{ background: avatarBg }}
                     >
                       {avatarPic ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={avatarPic}
+                          loading="lazy"
+                          decoding="async"
                           alt={`${entry.name} profile picture`}
                           className="w-full h-full object-cover rounded-full"
                         />

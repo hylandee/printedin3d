@@ -18,6 +18,8 @@ import {
   sanitizePiece,
   PIECE_IDS,
 } from '@/lib/themeParts';
+import { legible, readableOn } from '@/lib/colorMath';
+import { PanelColors, panelColors, panelCss } from '@/lib/themePanels';
 import { sanitizeWords } from '@/lib/themeWords';
 
 export type BaseVersion = '0.9' | '1.0' | '1.1' | '1.2';
@@ -368,6 +370,49 @@ export function googleFontsHref(theme: ThemeRecord): string {
 /** Elements that should keep their special look whatever the theme. */
 const KEEP = ':not(.seasonal-card *):not(.seasonal-popup *)';
 
+/** Settings that recolor panels on top of the page (popups and the admin menu). */
+const PANEL_KEYS: TokenKey[] = ['background', 'background2', 'surface', 'surfaceOpacity', 'text', 'textDim', 'highlight', 'border', 'borderOpacity', 'accent', 'accentText'];
+
+/** The theme's panel colors, or null when it doesn't change any colors. */
+function themePanel(theme: ThemeRecord): PanelColors | null {
+  const t = resolveTokens(theme);
+  if (!t || theme.base === '0.9') return null;
+  const d = BASE_DEFAULTS[theme.base];
+  const changed = (...keys: TokenKey[]) => keys.some((k) => t[k] !== d[k]);
+  if (!changed(...PANEL_KEYS)) return null;
+  return panelColors(theme.base, t, changed('background', 'background2', 'surface', 'surfaceOpacity'), changed('accent'));
+}
+
+/** Marks the secret dot menu, which the CSS from buildAdminCss applies to. */
+export const ADMIN_CLASS = 'pi3d-admin';
+
+/** CSS that gives the secret dot menu the theme's colors, fonts and corners,
+ * or '' when the theme changes none of them. */
+export function buildAdminCss(theme: ThemeRecord): string {
+  const t = resolveTokens(theme);
+  if (!t || theme.base === '0.9') return '';
+  const d = BASE_DEFAULTS[theme.base];
+  // Repeated to outrank the 1.2 admin styles, which are very specific.
+  const root = `${`.${ADMIN_CLASS}`.repeat(8)} .fixed.inset-0 > .bg-white`;
+  const css: string[] = [];
+  const c = themePanel(theme);
+  if (c) {
+    css.push(`${root} { background: ${c.panel} !important; border: 1px solid ${c.line} !important; color: ${c.text} !important; }`);
+    css.push(`${root} > div[style*="linear-gradient"] { background: transparent !important; }`);
+    css.push(...panelCss(root, c));
+  }
+  if (t.fontBody !== d.fontBody) css.push(`${root} { font-family: ${fontStack(t.fontBody)} !important; }`);
+  if (t.fontHeading !== d.fontHeading) css.push(`${root} :is(h1, h2, h3) { font-family: ${fontStack(t.fontHeading)} !important; }`);
+  if (t.radius !== d.radius) {
+    css.push(`${root} { border-radius: ${Math.min(t.radius, 24)}px !important; }`);
+    css.push(`${root} :is(.rounded-xl, .rounded-lg) { border-radius: ${Math.min(Math.round(t.radius * 0.6), 14)}px !important; }`);
+  }
+  if (t.buttonRadius !== d.buttonRadius) {
+    css.push(`${root} button:is(.rounded-xl, .rounded-lg) { border-radius: ${Math.min(t.buttonRadius, 22)}px !important; }`);
+  }
+  return css.join('\n');
+}
+
 /** CSS for a theme's overridden settings, or '' when it has none. Every rule is
  * scoped to CUSTOM_CLASS. */
 export function buildThemeCss(theme: ThemeRecord): string {
@@ -483,7 +528,34 @@ export function buildThemeCss(theme: ThemeRecord): string {
     css.push(`${P}.grain-overlay::after { opacity: ${t.grain / 1000} !important; }`);
   }
 
-  const parts = partCss(P, o.parts, fontStack, t.text);
+  // Popups: view product, choose color, price, name; review and suggestion forms
+  const popup = '.fixed.inset-0 > .pi3d-popup:not(.seasonal-popup)';
+  const c = themePanel(theme);
+  if (c) {
+    const root = `${P} ${popup}`;
+    const alpha = Math.min(100, Math.max(t.surfaceOpacity, 95));
+    css.push(`${root} { background: ${rgba(c.panel, alpha)} !important; color: ${c.text} !important; border: ${t.borderWidth}px solid ${c.line} !important; }`);
+    css.push(...panelCss(root, c));
+    css.push(`${root} .btn-yellow { background: ${c.primary} !important; color: ${c.primaryText} !important; border-color: ${c.primary} !important; text-shadow: none !important; }`);
+    css.push(`${root} .btn-ghost { color: ${c.text} !important; border-color: ${c.line} !important; }`);
+    css.push(base === '1.0'
+      ? `${root} .price-badge { background: ${t.highlight} !important; color: ${readableOn(t.highlight)} !important; }`
+      : `${root} .price-badge { background: transparent !important; color: ${base === '1.1' ? legible(t.accent, c.panel, 3.5) : c.text} !important; border-color: currentColor !important; }`);
+  }
+  if (changed('radius')) {
+    css.push(`${sel(popup)} { border-radius: ${t.radius}px !important; }`);
+    css.push(`${sel(`${popup} :is(.rounded-2xl, .rounded-xl)`, `${popup} :is(input, textarea, select)`)} { border-radius: ${Math.round(t.radius * 0.7)}px !important; }`);
+  }
+  if (changed('borderWidth')) {
+    css.push(`${sel(popup)} { border-width: ${t.borderWidth}px !important; }`);
+  }
+  // 1.2's price tags and outlined buttons are fixed white, which vanishes on light themes
+  if (base === '1.2' && changed('text')) {
+    css.push(`${sel(`.price-badge${KEEP}`, `.btn-ghost${KEEP}`)} { color: ${t.text}; border-color: ${rgba(t.text, 45)}; }`);
+  }
+
+  // Repeated so a part's own look always beats the whole-site settings above
+  const parts = partCss(P.repeat(12), o.parts, fontStack, t.text);
   if (parts) css.push(parts);
 
   if (vars.length) css.unshift(`${PP} { ${vars.join(' ')} }`);

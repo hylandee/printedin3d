@@ -6,6 +6,7 @@ import { containsNaughtyWord } from '@/lib/supabase/client';
 import { reviewService, UserReview, REVIEWS_CHANGED_EVENT } from '@/lib/services/reviewService';
 import { useDesign, useWords } from '@/components/DesignShell';
 import { createClient } from '@/lib/supabase/client';
+import { useDialog } from '@/lib/useDialog';
 
 const BASE_SHOP_ITEMS = ['Small Hexagon', 'Large Hexagon', 'Shifting Cube'];
 
@@ -45,7 +46,7 @@ const REVIEWS: Review[] = [
   { name: 'Goobert Von Sploosh', text: 'Wow. Just wow.' },
   { name: 'Barnaby Jones-Smythe', text: 'Quite splendid.' },
   { name: 'Skibidi McGhee', text: 'Absolutely unreal.' },
-  { name: 'Giggleshitter', text: 'Big vibes.' },
+  { name: 'Gigglesnort', text: 'Big vibes.' },
   { name: 'Cornelius Ticklebottom', text: 'Simply magnificent.' },
   { name: 'Boingus McSploink', text: 'Very nice.' },
   { name: 'JibJab Flimflam', text: 'Pure magic.' },
@@ -67,7 +68,7 @@ const STAR_PATH = 'M10 1.5l2.6 5.3 5.9.9-4.25 4.15 1 5.85L10 14.9l-5.25 2.8 1-5.
 function Stars({ rating = 5 }: { rating?: number }) {
   const safe = Math.min(5, Math.max(1, Math.round(rating)));
   return (
-    <div data-part="reviews.stars" className="flex gap-0.5 mb-3" aria-label={`${safe} out of 5 stars`}>
+    <div data-part="reviews.stars" className="flex gap-0.5 mb-3" role="img" aria-label={`${safe} out of 5 stars`}>
       {[0, 1, 2, 3, 4].map((i) => (
         <svg
           key={i}
@@ -115,10 +116,10 @@ function StarPicker({ value, onChange }: { value: number; onChange: (n: number) 
   );
 }
 
-function ReviewCard({ review }: { review: Review }) {
+function ReviewCard({ review, repeat }: { review: Review; repeat?: boolean }) {
   const w = useWords();
   return (
-    <div data-part="reviews.card" className="review-card flex-shrink-0 w-72 mx-3 p-6">
+    <div data-part="reviews.card" aria-hidden={repeat || undefined} className="review-card flex-shrink-0 w-72 mx-3 p-6">
       <Stars rating={review.rating ?? 5} />
       <p data-part="reviews.text" className="text-xl font-semibold tracking-tight leading-snug mb-4 break-words">&ldquo;{review.text}&rdquo;</p>
       <p data-part="reviews.name" className="h-mono text-xs opacity-60">— {review.name}</p>
@@ -163,6 +164,8 @@ function ReviewModal({ onClose, themeClass }: { onClose: () => void; themeClass:
     }
   };
 
+  const panelRef = useDialog(true, onClose);
+
   const modal = (
     <div className={themeClass}>
       <div
@@ -170,7 +173,12 @@ function ReviewModal({ onClose, themeClass }: { onClose: () => void; themeClass:
         onClick={onClose}
       >
         <div
-          className="bg-white rounded-2xl shadow-2xl p-6 w-full max-w-md flex flex-col gap-4 max-h-[90vh] overflow-y-auto"
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Leave a review"
+          tabIndex={-1}
+          className="pi3d-popup outline-none bg-white rounded-2xl shadow-2xl p-6 w-full max-w-md flex flex-col gap-4 max-h-[90vh] overflow-y-auto"
           onClick={(e) => e.stopPropagation()}
         >
           {!done ? (
@@ -218,7 +226,7 @@ function ReviewModal({ onClose, themeClass }: { onClose: () => void; themeClass:
               {badText && (
                 <p className="text-red-600 font-black text-xl uppercase tracking-widest">POTTY MOUTH</p>
               )}
-              {error && <p className="text-red-600 text-sm font-semibold">{error}</p>}
+              {error && <p role="alert" className="text-red-600 text-sm font-semibold">{error}</p>}
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -330,13 +338,18 @@ export default function ReviewsMarquee() {
         .reviews-track:hover {
           animation-play-state: paused;
         }
+        /* Less motion: no scrolling row, swipe or scroll it by hand instead */
+        @media (prefers-reduced-motion: reduce) {
+          .reviews-track { animation: none; width: auto; overflow-x: auto; }
+        }
       `}</style>
       <div
         className={`reviews-track ${zigzag.on ? 'reviews-zigzag' : ''}`}
         style={zigzag.on ? ({ '--pi3d-zigzag': `${zigzag.size ?? 8}px` } as React.CSSProperties) : undefined}
       >
         {trackItems.map((review, idx) => (
-          <ReviewCard key={`${review.name}-${idx}`} review={review} />
+          // The second half only repeats the first so the row can loop
+          <ReviewCard key={`${review.name}-${idx}`} review={review} repeat={idx >= allReviews.length} />
         ))}
       </div>
       <div className="flex justify-center mt-12 px-5">

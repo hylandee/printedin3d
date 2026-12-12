@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { useWords } from '@/components/DesignShell';
 import { suggestionService } from '@/lib/services/suggestionService';
 import { containsNaughtyWord } from '@/lib/supabase/client';
+import { useDialog } from '@/lib/useDialog';
 
 const MAX_LENGTH = 500;
 
@@ -22,8 +23,11 @@ export default function SuggestPrint() {
     setSent(false);
   };
 
+  const panelRef = useDialog(open, close);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     const value = text.trim();
     if (!value) {
       setError('Please describe the print you want to suggest.');
@@ -64,7 +68,12 @@ export default function SuggestPrint() {
           onClick={close}
         >
           <div
-            className="w-full max-w-md rounded-2xl bg-white text-gray-800 shadow-xl p-5"
+            ref={panelRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Suggest a print"
+            tabIndex={-1}
+            className="pi3d-popup outline-none w-full max-w-md rounded-2xl bg-white text-gray-800 shadow-xl p-5"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-3">
@@ -97,12 +106,14 @@ export default function SuggestPrint() {
                   onChange={(e) => setText(e.target.value.slice(0, MAX_LENGTH))}
                   rows={4}
                   placeholder="What should I add to the shop?"
+                  aria-label="Your suggestion"
+                  autoFocus
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400"
                 />
                 <div className="flex items-center justify-between text-xs text-gray-400">
                   <span>{text.length}/{MAX_LENGTH}</span>
                 </div>
-                {error && <p className="text-xs text-red-500">{error}</p>}
+                {error && <p role="alert" className="text-xs text-red-500">{error}</p>}
                 <div className="flex justify-end gap-2">
                   <button
                     type="button"

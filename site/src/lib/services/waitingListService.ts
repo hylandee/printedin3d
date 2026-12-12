@@ -1,6 +1,7 @@
 'use client';
 
 import { createClient } from '@/lib/supabase/client';
+import { colorLook, storedHex } from '@/lib/colors';
 
 export interface WaitlistEntry {
   id: string;
@@ -341,7 +342,7 @@ export function parseMultiColorParts(colorName: string, colorHex: string): Color
   return (parsed as { label: string; name: string }[]).map((p, i) => ({
     label: p.label,
     name: p.name,
-    hex: hexes[i] || hexes[0] || '#cccccc',
+    hex: colorLook(p.name, hexes[i] || hexes[0] || '#cccccc'),
   }));
 }
 
@@ -351,6 +352,12 @@ export function daysAgo(timestamp: string): number {
 
 export const waitingListService = {
   async getAll(): Promise<WaitlistEntry[]> {
+    return (await waitingListService.load()) ?? [];
+  },
+
+  /** Like getAll, but null when the list couldn't be loaded, so a network
+   * problem isn't mistaken for an empty list. */
+  async load(): Promise<WaitlistEntry[] | null> {
     await fetchExtraPool();
     const supabase = createClient();
     const { data, error } = await supabase
@@ -360,7 +367,7 @@ export const waitingListService = {
 
     if (error) {
       console.error('Error fetching waiting list:', error.message);
-      return [];
+      return null;
     }
 
     return (data || []).map((row) => {
@@ -373,9 +380,9 @@ export const waitingListService = {
         avatarPicture: avatar.picture,
         favoritePicture: avatar.favorite,
         colorName: row.color_name ?? '',
-        colorHex: row.color_hex ?? '',
+        colorHex: colorLook(row.color_name, row.color_hex ?? ''),
         colorName2: row.color_name2 ?? undefined,
-        colorHex2: row.color_hex2 ?? undefined,
+        colorHex2: row.color_hex2 ? colorLook(row.color_name2, row.color_hex2) : undefined,
         joinedAt: row.joined_at,
         expiresAt: row.expires_at,
         orderReady: row.order_ready ?? false,
@@ -393,9 +400,9 @@ export const waitingListService = {
         product,
         avatar_color: avatarValue,
         color_name: colorName,
-        color_hex: colorHex,
+        color_hex: storedHex(colorHex),
         color_name2: colorName2 ?? null,
-        color_hex2: colorHex2 ?? null,
+        color_hex2: colorHex2 ? storedHex(colorHex2) : null,
       })
       .select()
       .single();
@@ -414,9 +421,9 @@ export const waitingListService = {
       avatarPicture: avatar.picture,
       favoritePicture: avatar.favorite,
       colorName: data.color_name ?? '',
-      colorHex: data.color_hex ?? '',
+      colorHex: colorLook(data.color_name, data.color_hex ?? ''),
       colorName2: data.color_name2 ?? undefined,
-      colorHex2: data.color_hex2 ?? undefined,
+      colorHex2: data.color_hex2 ? colorLook(data.color_name2, data.color_hex2) : undefined,
       joinedAt: data.joined_at,
       expiresAt: data.expires_at,
       orderReady: data.order_ready ?? false,

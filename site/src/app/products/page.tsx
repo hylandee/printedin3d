@@ -7,12 +7,12 @@ import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
   title: 'Products — Printed In 3D',
-  description: 'Browse all 3D printed hexagon fidget products. Small, Large, Large Tall, and Seasonal Mystery — choose your size and color.',
-  alternates: { canonical: '/products' },
+  description: 'Browse 3D printed fidgets, hexagons, keychains and more, made to order. Pick your product and color, then join the waiting list.',
+  alternates: { canonical: '/products/' },
   openGraph: {
     title: 'Products — Printed In 3D',
-    description: 'Browse all 3D printed hexagon fidget products.',
-    images: [{ url: '/assets/images/app_logo.png', width: 1200, height: 630 }],
+    description: 'Browse 3D printed fidgets, hexagons, keychains and more, made to order.',
+    images: [{ url: '/assets/images/app_logo.png', width: 546, height: 559, alt: 'Printed In 3D' }],
   },
 };
 

@@ -33,7 +33,7 @@ export default function Footer() {
         </Link>
 
         {/* Links */}
-        <nav className="flex items-center gap-6">
+        <nav aria-label="Footer" className="flex items-center gap-6">
           <Link
             href="/homepage"
             data-part="footer.link"
@@ -48,13 +48,13 @@ export default function Footer() {
           >
             {w('nav.products')}
           </Link>
-          <a
-            href="#waitlist"
+          <Link
+            href="/homepage#waitlist"
             data-part="footer.link"
             className="text-sm font-medium text-hex-muted hover:text-hex-dark transition-colors"
           >
             {w('footer.waitlist')}
-          </a>
+          </Link>
         </nav>
 
         {/* Copyright */}

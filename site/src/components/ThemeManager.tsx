@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   BUILTIN_THEMES,
   MAX_TITLE_LENGTH,
@@ -27,6 +28,7 @@ import {
   PieceSettings,
   resolvePieces,
 } from '@/lib/themeParts';
+import { PopupStep, previewPopup } from '@/lib/popupPreview';
 import FontPicker from '@/components/FontPicker';
 import { WORD_DEFS, WORD_MAX, WordDef } from '@/lib/themeWords';
 import { saveThemes, setThemePreview, useThemeState } from '@/lib/themeStore';
@@ -40,6 +42,9 @@ function cssColorToHex(c: string): string | null {
   if (!m || (m[4] !== undefined && parseFloat(m[4]) === 0)) return null;
   return `#${[m[1], m[2], m[3]].map((v) => Math.round(Number(v)).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
 }
+
+const POPUP_AREA = 'Ordering popup';
+const POPUP_STEPS: [PopupStep, string][] = [['detail', 'Product'], ['color', 'Colors'], ['confirm', 'Price'], ['waitlist', 'Name'], ['done', 'Finished']];
 
 /** How a part looks right now on the page, to show as its starting values. */
 interface PageLook {
@@ -154,6 +159,10 @@ export default function ThemeManager() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const router = useRouter();
+  const pathname = usePathname();
+  const [popupStep, setPopupStep] = useState<PopupStep | null>(null);
+  const [, reread] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
@@ -197,6 +206,23 @@ export default function ThemeManager() {
       style.remove();
     };
   }, []);
+
+  // Close the example popup when leaving the editor.
+  useEffect(() => {
+    if (mode !== 'edit') return;
+    return () => {
+      previewPopup(null);
+      setPopupStep(null);
+    };
+  }, [mode]);
+
+  const showPopup = (step: PopupStep | null) => {
+    previewPopup(step);
+    setPopupStep(step);
+    if (step && !pathname?.startsWith('/products')) router.push('/products');
+    // Once it's open, read the part's current look from it
+    setTimeout(() => reread((n) => n + 1), 200);
+  };
 
   // Pick mode: click any marked part of the page to edit it.
   useEffect(() => {
@@ -580,6 +606,22 @@ export default function ThemeManager() {
     );
   };
 
+  const popupButtons = () => (
+    <div className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-gray-50 p-3">
+      <p className="text-xs text-gray-500">Open an example of the popup to see your changes. Pick which step to look at. Nothing you do in the example is saved as an order.</p>
+      <div className="flex flex-wrap gap-1.5">
+        {POPUP_STEPS.map(([step, label]) => (
+          <button key={step} type="button" onClick={() => showPopup(step)} className={`rounded-lg px-3 py-1.5 text-xs font-bold ${popupStep === step ? 'bg-purple-600 text-white' : 'bg-gray-100 text-gray-800 hover:bg-gray-200'}`}>
+            {label}
+          </button>
+        ))}
+        {popupStep && (
+          <button type="button" onClick={() => showPopup(null)} className="rounded-lg px-3 py-1.5 text-xs font-bold text-purple-700 hover:underline">Close it</button>
+        )}
+      </div>
+    </div>
+  );
+
   const partEditor = (id: string) => {
     const def = PART_BY_ID.get(id);
     if (!def || !draft) return null;
@@ -595,6 +637,7 @@ export default function ThemeManager() {
         <div className="flex-1 min-w-0">
           <p className="font-bold text-gray-800 truncate">{def.label}</p>
           <p className="text-xs text-gray-500">{def.help}</p>
+          {def.area === POPUP_AREA && <div className="mt-2">{popupButtons()}</div>}
         </div>
       </div>
     );
@@ -999,7 +1042,7 @@ export default function ThemeManager() {
             <div className="flex flex-col gap-3">
               <p className="text-sm font-bold text-gray-800">Fine-tune</p>
               {colorRow('Background', 'background', 'The main color behind the whole page.')}
-              {colorRow('Boxes', 'surface', 'The color of cards and boxes, like product cards, review cards and waiting-list rows.')}
+              {colorRow('Boxes', 'surface', 'The color of cards and boxes, like product cards, review cards, the ordering popup and this menu.')}
               {colorRow('Text', 'text', 'The color of titles and most of the writing.')}
               {colorRow('Buttons', 'accent', 'The color of the main buttons. The words on them switch to black or white automatically.', (v) => ({ accentText: readableOn(v) }))}
               {fontRow('Font', ['fontHeading', 'fontBody'], 'The letter style for titles and writing.')}
@@ -1076,6 +1119,7 @@ export default function ThemeManager() {
                   </span>
                   <span aria-hidden="true">{openArea === area ? '▲' : '▼'}</span>
                 </button>
+                {openArea === area && area === POPUP_AREA && popupButtons()}
                 {openArea === area && PART_DEFS.filter((d) => d.area === area).map((d) => {
                   const partChanged = !!draft.tokens.parts?.[d.id];
                   return (
@@ -1117,7 +1161,7 @@ export default function ThemeManager() {
               </label>
               {!!resolved.background2 && colorRow('Second background color', 'background2', 'The page fades into this color toward the bottom.')}
               {colorRow('Header and footer', 'header', 'The top bar (after you scroll) and the bottom bar.')}
-              {colorRow('Boxes', 'surface', 'The color of cards and boxes, like product cards, review cards and waiting-list rows.')}
+              {colorRow('Boxes', 'surface', 'The color of cards and boxes, like product cards, review cards, the ordering popup and this menu.')}
               {colorRow('Text', 'text', 'The color of titles and most of the writing.')}
               {colorRow('Faded text', 'textDim', 'Lighter writing for less important things, like descriptions and small notes.')}
               {colorRow('Buttons', 'accent', 'The color of the main buttons.')}
@@ -1215,7 +1259,7 @@ export default function ThemeManager() {
     <div className="p-3 flex flex-col gap-2">
       <div>
         <p className="text-base font-bold text-gray-800">Themes</p>
-        <p className="text-xs text-gray-500">The looks visitors can pick from the version menu at the top of the site.</p>
+        <p className="text-xs text-gray-500">The looks visitors can pick from the version menu at the top of the site. Each one also changes the ordering popup and this menu.</p>
       </div>
       {notice && <p className="rounded-lg bg-green-50 border border-green-200 px-3 py-2 text-sm font-semibold text-green-800">{notice}</p>}
       <button type="button" onClick={startAdd} className="w-full bg-purple-600 hover:bg-purple-700 text-white rounded-lg py-2.5 text-sm font-bold">

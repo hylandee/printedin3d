@@ -42,6 +42,22 @@ export const WORD_DEFS: WordDef[] = [
   { id: 'products.view', area: 'Products page', label: 'Button on each product', default: 'View', part: 'products.view' },
   { id: 'products.outOfStock', area: 'Products page', label: 'Sold-out message', default: 'Out of Stock', part: 'products.tagline' },
   { id: 'products.suggest', area: 'Products page', label: 'Suggestion button', default: 'Suggest a print', part: 'products.suggest' },
+
+  { id: 'popup.buy', area: 'Ordering popup', label: 'Button on the first step', default: 'Buy', part: 'popup.button' },
+  { id: 'popup.back', area: 'Ordering popup', label: 'Back link', default: '← Back', part: 'popup.back' },
+  { id: 'popup.colorTitle', area: 'Ordering popup', label: 'Color step title', default: 'Choose Your Color', part: 'popup.title' },
+  { id: 'popup.colorNote', area: 'Ordering popup', label: 'Color step note', default: 'Special colors are +$2', part: 'popup.text', help: 'This only changes the words. The real extra cost stays $2.' },
+  { id: 'popup.next', area: 'Ordering popup', label: 'Next button', default: 'Next →', part: 'popup.button' },
+  { id: 'popup.priceTitle', area: 'Ordering popup', label: 'Price step title', default: 'Are you willing to pay?', part: 'popup.title' },
+  { id: 'popup.yes', area: 'Ordering popup', label: 'Yes button', default: 'Yes', part: 'popup.button' },
+  { id: 'popup.no', area: 'Ordering popup', label: 'No button', default: 'No', part: 'popup.no' },
+  { id: 'popup.nameTitle', area: 'Ordering popup', label: 'Name step title', default: 'Join the Waiting List', part: 'popup.title' },
+  { id: 'popup.nameNote', area: 'Ordering popup', label: 'Name step note', default: 'Enter your name to reserve your spot.', part: 'popup.text' },
+  { id: 'popup.add', area: 'Ordering popup', label: 'Button that joins the list', default: 'Add Me to the List', part: 'popup.button' },
+  { id: 'popup.doneTitle', area: 'Ordering popup', label: 'Finished title', default: 'You’re on the list!', part: 'popup.title' },
+  { id: 'popup.doneButton', area: 'Ordering popup', label: 'Finished button', default: 'Back to Shop', part: 'popup.button' },
+  { id: 'popup.noTitle', area: 'Ordering popup', label: 'Title after saying no', default: 'Come back when you’re ready', part: 'popup.title' },
+  { id: 'popup.noButton', area: 'Ordering popup', label: 'Button after saying no', default: 'Back to Main Menu', part: 'popup.button' },
 ];
 
 export const WORD_BY_ID = new Map(WORD_DEFS.map((w) => [w.id, w]));

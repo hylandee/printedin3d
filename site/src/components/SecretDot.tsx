@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { waitingListService, WaitlistEntry, parseMultiColorParts } from '@/lib/services/waitingListService';
+import { COLOR_OPTIONS } from '@/lib/colors';
+import { shrinkImage } from '@/lib/shrinkImage';
 import { reviewService, UserReview } from '@/lib/services/reviewService';
 import { initThemeStore, useThemeState } from '@/lib/themeStore';
 import ThemeManager from '@/components/ThemeManager';
@@ -13,6 +15,7 @@ import HalfOffImagesManager from '@/components/HalfOffImagesManager';
 import FavoriteCustomersManager from '@/components/FavoriteCustomersManager';
 import JumpscaresManager from '@/components/JumpscaresManager';
 import { BADGE_COLOR_OPTIONS } from '@/lib/badgeColors';
+import { ADMIN_CLASS, buildAdminCss } from '@/lib/themes';
 import { useAdmin } from '@/lib/supabase/admin';
 
 const PRODUCT_NAMES = [
@@ -52,26 +55,6 @@ const HOLIDAYS = [
   'Rocktuple-T',
 ];
 
-const COLOR_OPTIONS = [
-  { name: 'Red', hex: '#E53E3E', upcharge: 0 },
-  { name: 'Blue', hex: '#3182CE', upcharge: 0 },
-  { name: 'Orange', hex: '#DD6B20', upcharge: 0 },
-  { name: 'Green', hex: '#38A169', upcharge: 0 },
-  { name: 'Purple', hex: '#805AD5', upcharge: 0 },
-  { name: 'Pink', hex: '#F9A8D4', upcharge: 0 },
-  { name: 'White', hex: '#E2E8F0', upcharge: 0 },
-  { name: 'Black', hex: '#1A202C', upcharge: 0 },
-  { name: 'Gray', hex: '#718096', upcharge: 0 },
-  { name: 'Beige', hex: '#edd2bd', upcharge: 0 },
-  { name: 'Purple Fade', hex: 'linear-gradient(135deg, #6366F1, #EC4899)', upcharge: 2 },
-  { name: 'Gold', hex: '#D4AF37', upcharge: 2 },
-  { name: 'Galactic', hex: '#0D9488', upcharge: 2 },
-  { name: 'Glow', hex: '#CCFFCC', upcharge: 2 },
-  { name: 'Clear', hex: '#E8F4FD', upcharge: 2 },
-  { name: 'Green Fade', hex: 'linear-gradient(135deg, #4ab60fff, #964B00)', upcharge: 2 },
-  { name: 'Gold Fade', hex: 'linear-gradient(135deg, #D4AF37, #EC4899)', upcharge: 2 },
-  { name: 'Red Fade', hex: 'linear-gradient(135deg, #E53E3E, #000)', upcharge: 2 },
-];
 
 interface SecretProduct {
   name: string;
@@ -399,15 +382,16 @@ export default function SecretDot() {
   const picChanceTimer = useRef<NodeJS.Timeout | null>(null);
 
   // Design version (the secret dot lives outside DesignShell, so read the theme store directly).
-  // The admin panel gets the base design's look but never a custom theme's
-  // colors, so it stays readable whatever a theme does.
+  // The menu gets the base design's look plus the theme's own colors, fonts
+  // and corners (buildAdminCss keeps the text readable whatever the theme).
   const { active: activeDesign } = useThemeState();
   useEffect(() => {
     initThemeStore();
   }, []);
   const designVersion = activeDesign.base;
-  const secretThemeClass =
-    designVersion === '1.0' ? 'secret-theme' : designVersion === '1.2' ? 'secret-theme home-dark home-glass' : 'secret-theme home-dark';
+  const adminCss = buildAdminCss(activeDesign);
+  const secretThemeClass = `${adminCss ? `${ADMIN_CLASS} ` : ''}${
+    designVersion === '1.0' ? 'secret-theme' : designVersion === '1.2' ? 'secret-theme home-dark home-glass' : 'secret-theme home-dark'}`;
 
   // Reviews removal state
   const [reviewList, setReviewList] = useState<UserReview[]>([]);
@@ -816,19 +800,11 @@ export default function SecretDot() {
   const handleAdminImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      setAdminAddImage(ev.target?.result as string);
-    };
-    reader.readAsDataURL(file);
+    readAdminImageFile(file);
   };
 
   const readAdminImageFile = (file: Blob) => {
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      setAdminAddImage(ev.target?.result as string);
-    };
-    reader.readAsDataURL(file);
+    shrinkImage(file).then(setAdminAddImage).catch(() => {});
   };
 
   // Paste an image (Ctrl/Cmd+V) while the admin add/edit form is showing
@@ -1018,6 +994,7 @@ export default function SecretDot() {
 
   return (
     <div className={secretThemeClass}>
+      {adminCss && <style>{adminCss}</style>}
       {/* Hard-to-see dot */}
       <button
         onClick={() => setShowChoice(true)}
@@ -1134,34 +1111,32 @@ export default function SecretDot() {
                         >
                           <span aria-hidden="true">←</span> Back
                         </button>
-                        <nav aria-label="Breadcrumb" style={{ color: '#111827' }} className="flex flex-wrap items-center gap-1 text-base bg-white border border-purple-200 rounded-lg px-2 py-1.5">
-                          <button type="button" onClick={() => setCreatorView('menu')} style={{ color: '#4c1d95' }} className="font-bold underline underline-offset-2 py-1 px-1">Main menu</button>
+                        <nav aria-label="Breadcrumb" className="text-gray-900 flex flex-wrap items-center gap-1 text-base bg-white border border-purple-200 rounded-lg px-2 py-1.5">
+                          <button type="button" onClick={() => setCreatorView('menu')} className="text-purple-800 font-bold underline underline-offset-2 py-1 px-1">Main menu</button>
                           {VIEW_INFO[creatorView] && (
                             <>
-                              <span aria-hidden="true" style={{ color: '#111827' }} className="font-bold">›</span>
+                              <span aria-hidden="true" className="text-gray-900 font-bold">›</span>
                               <button
                                 type="button"
                                 onClick={() => { setOpenGroup(VIEW_INFO[creatorView].group.toLowerCase()); setCreatorView('menu'); }}
-                                style={{ color: '#4c1d95' }}
-                                className="font-bold underline underline-offset-2 py-1 px-1"
+                                className="text-purple-800 font-bold underline underline-offset-2 py-1 px-1"
                               >
                                 {VIEW_INFO[creatorView].group}
                               </button>
                               {VIEW_INFO[creatorView].parent && (
                                 <>
-                                  <span aria-hidden="true" style={{ color: '#111827' }} className="font-bold">›</span>
+                                  <span aria-hidden="true" className="text-gray-900 font-bold">›</span>
                                   <button
                                     type="button"
                                     onClick={() => setCreatorView(VIEW_INFO[creatorView].parent as CreatorView)}
-                                    style={{ color: '#4c1d95' }}
-                                    className="font-bold underline underline-offset-2 py-1 px-1"
+                                    className="text-purple-800 font-bold underline underline-offset-2 py-1 px-1"
                                   >
                                     {VIEW_INFO[VIEW_INFO[creatorView].parent as string]?.label}
                                   </button>
                                 </>
                               )}
-                              <span aria-hidden="true" style={{ color: '#111827' }} className="font-bold">›</span>
-                              <span style={{ color: '#111827' }} className="font-extrabold py-1 px-1">{VIEW_INFO[creatorView].label}</span>
+                              <span aria-hidden="true" className="text-gray-900 font-bold">›</span>
+                              <span className="text-gray-900 font-extrabold py-1 px-1">{VIEW_INFO[creatorView].label}</span>
                             </>
                           )}
                         </nav>

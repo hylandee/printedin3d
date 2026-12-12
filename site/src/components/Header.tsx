@@ -69,7 +69,8 @@ function VersionDropdown() {
 export default function Header() {
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const pathname = usePathname();
+  // Page addresses end in a slash on the live site
+  const pathname = usePathname()?.replace(/\/$/, '');
   const { pieces } = useDesign();
   const w = useWords();
   const pulse = pieces.pulse;
@@ -81,12 +82,14 @@ export default function Header() {
   }, []);
 
   useEffect(() => {
-    if (menuOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
+    if (!menuOpen) return;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => {
       document.body.style.overflow = '';
-    }
-    return () => { document.body.style.overflow = ''; };
+      document.removeEventListener('keydown', onKey);
+    };
   }, [menuOpen]);
 
   const navLinks = [
@@ -133,6 +136,7 @@ export default function Header() {
                 key={link?.href}
                 href={link?.href}
                 data-part="header.link"
+                aria-current={pathname === link.href ? 'page' : undefined}
                 className={`px-5 py-2 rounded-full text-sm font-semibold transition-all duration-200 ${
                   pathname === link?.href
                     ? 'bg-hex-dark text-white shadow-sm'
@@ -163,6 +167,7 @@ export default function Header() {
             <button
               className="p-2 rounded-xl bg-hex-card border border-hex-border"
               onClick={() => setMenuOpen(!menuOpen)}
+              aria-expanded={menuOpen}
               aria-label={menuOpen ? 'Close menu' : 'Open menu'}
             >
               <div className="w-5 flex flex-col gap-1.5">
@@ -195,6 +200,7 @@ export default function Header() {
               href={link?.href}
               onClick={() => setMenuOpen(false)}
               data-part="header.link"
+              aria-current={pathname === link.href ? 'page' : undefined}
               className={`font-display text-4xl font-bold transition-colors ${
                 pathname === link?.href ? 'text-hex-purple' : 'text-hex-dark hover:text-hex-purple'
               }`}
