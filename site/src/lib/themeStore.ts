@@ -7,6 +7,7 @@ import {
   DEFAULT_VERSION,
   ThemeRecord,
   mergeThemes,
+  startVersion,
   toStored,
 } from '@/lib/themes';
 
@@ -24,12 +25,15 @@ const THEMES_CHANGED_EVENT = 'pi3d-themes-changed';
 
 interface ThemeState {
   themes: ThemeRecord[];
+  /** The visitor's own choice; '' until they pick one. */
   selected: string;
+  /** What visitors without a choice see, set by the admin. */
+  start: string;
   /** Theme being edited in the admin menu; shown instead of the selected one. */
   preview: ThemeRecord | null;
 }
 
-const INITIAL: ThemeState = { themes: BUILTIN_THEMES, selected: DEFAULT_VERSION, preview: null };
+const INITIAL: ThemeState = { themes: BUILTIN_THEMES, selected: '', start: DEFAULT_VERSION, preview: null };
 let state: ThemeState = INITIAL;
 const listeners = new Set<() => void>();
 
@@ -44,22 +48,35 @@ function readSelected(): string {
     if (saved) return saved;
     if (localStorage.getItem(LEGACY_KEY) === 'old') return '1.0';
   } catch {}
-  return DEFAULT_VERSION;
+  return '';
 }
 
 /** The theme to show: the admin's preview, else the visitor's choice if it
- * exists and isn't hidden, else the default. */
+ * exists and isn't hidden, else the one the site opens on. */
 export function activeTheme(s: ThemeState): ThemeRecord {
   if (s.preview) return s.preview;
-  const chosen = s.themes.find((t) => t.version === s.selected && !t.hidden);
-  return chosen ?? s.themes.find((t) => t.version === DEFAULT_VERSION) ?? BUILTIN_THEMES[3];
+  const visible = (version: string) => s.themes.find((t) => t.version === version && !t.hidden);
+  return visible(s.selected) ?? visible(s.start) ?? visible(DEFAULT_VERSION) ?? BUILTIN_THEMES[3];
 }
 
 function rememberBase() {
   try {
-    const chosen = state.themes.find((t) => t.version === state.selected && !t.hidden);
-    localStorage.setItem(BASE_KEY, chosen?.base ?? DEFAULT_VERSION);
+    const { base } = activeTheme({ ...state, preview: null });
+    if (localStorage.getItem(BASE_KEY) === base) return;
+    localStorage.setItem(BASE_KEY, base);
+    window.dispatchEvent(new Event(VERSION_CHANGED_EVENT));
   } catch {}
+}
+
+/** Shows the page if the script in layout.tsx hid it to avoid flashing the
+ * wrong theme first. */
+function revealPage() {
+  requestAnimationFrame(() => document.documentElement.classList.remove('pi3d-wait'));
+}
+
+function applyStored(stored: unknown) {
+  const themes = mergeThemes(stored);
+  setState({ themes, start: startVersion(stored, themes) });
 }
 
 async function fetchThemes() {
@@ -72,7 +89,7 @@ async function fetchThemes() {
       .maybeSingle();
     if (error) return;
     const raw = data?.values?.[0] ?? null;
-    setState({ themes: mergeThemes(raw ? JSON.parse(raw) : null) });
+    applyStored(raw ? JSON.parse(raw) : null);
     try {
       localStorage.setItem(CACHE_KEY, raw ?? '');
     } catch {}
@@ -86,13 +103,15 @@ let started = false;
 export function initThemeStore() {
   if (started || typeof window === 'undefined') return;
   started = true;
+  setState({ selected: readSelected() });
+  let known = false;
   try {
     const cached = localStorage.getItem(CACHE_KEY);
-    setState({ selected: readSelected(), themes: mergeThemes(cached ? JSON.parse(cached) : null) });
-  } catch {
-    setState({ selected: readSelected() });
-  }
-  fetchThemes();
+    known = cached !== null;
+    if (cached) applyStored(JSON.parse(cached));
+  } catch {}
+  if (known) revealPage();
+  fetchThemes().finally(revealPage);
   const onVersion = () => setState({ selected: readSelected() });
   window.addEventListener(VERSION_CHANGED_EVENT, onVersion);
   window.addEventListener('storage', onVersion);
@@ -112,17 +131,19 @@ export function setThemePreview(theme: ThemeRecord | null) {
   setState({ preview: theme });
 }
 
-/** Admin only (enforced by RLS on product_states). Returns an error message, or null. */
-export async function saveThemes(themes: ThemeRecord[]): Promise<string | null> {
+/** Saves the themes and which one the site opens on. Admin only (enforced by
+ * RLS on product_states). Returns an error message, or null. */
+export async function saveThemes(themes: ThemeRecord[], start: string): Promise<string | null> {
+  const stored = { ...toStored(themes), start };
   try {
     const supabase = createClient();
     const { error } = await supabase.from('product_states').upsert({
       id: ROW_ID,
-      values: [JSON.stringify(toStored(themes))],
+      values: [JSON.stringify(stored)],
       updated_at: new Date().toISOString(),
     });
     if (error) return error.message;
-    setState({ themes: mergeThemes(toStored(themes)) });
+    applyStored(stored);
     window.dispatchEvent(new Event(THEMES_CHANGED_EVENT));
     return null;
   } catch (e) {

@@ -10,6 +10,7 @@ import {
   blobSettings,
   buildThemeCss,
   googleFontsHref,
+  resolveTokens,
 } from '@/lib/themes';
 import { initThemeStore, setSelectedVersion, useThemeState } from '@/lib/themeStore';
 import { PartStyle, PieceId, PieceSettings, resolvePieces } from '@/lib/themeParts';
@@ -35,6 +36,9 @@ interface DesignContextValue {
   pieces: Record<PieceId, PieceSettings>;
   /** The shown theme's changed words, by id. */
   words: Record<string, string>;
+  /** Pulse color for a button part, or undefined when pulsing is off. It
+   * matches the button unless the theme picks its own pulse color. */
+  pulseColor: (buttonPart: string) => string | undefined;
   setVersion: (v: DesignVersion) => void;
 }
 
@@ -47,6 +51,7 @@ const DesignContext = createContext<DesignContextValue>({
   parts: {},
   pieces: resolvePieces('1.2'),
   words: {},
+  pulseColor: () => undefined,
   setVersion: () => {},
 });
 
@@ -527,6 +532,13 @@ export default function DesignShell({ children }: DesignShellProps) {
         parts: active.tokens.parts ?? {},
         pieces: resolvePieces(base, active.tokens.pieces),
         words: active.tokens.words ?? {},
+        pulseColor: (part) => {
+          if (!resolvePieces(base, active.tokens.pieces).pulse.on) return undefined;
+          return active.tokens.pieces?.pulse?.color
+            ?? active.tokens.parts?.[part]?.background
+            ?? resolveTokens(active)?.accent
+            ?? '#F5C842';
+        },
         setVersion: setSelectedVersion,
       }}
     >

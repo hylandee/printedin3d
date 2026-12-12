@@ -10,6 +10,11 @@ import { Toaster } from 'react-hot-toast';
 const FONTS_HREF =
   'https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=JetBrains+Mono:wght@400;600&family=Fraunces:opsz,wght@9..144,600;9..144,800;9..144,900&family=DM+Sans:wght@400;500;700&family=Outfit:wght@500;600;700;800;900&family=Figtree:wght@400;500;600;700&display=swap';
 
+// The built pages contain the 1.2 design. If this visitor should see another
+// theme, or it isn't known yet (first visit), keep the page blank until the
+// theme is ready (themeStore.ts), for 1.2 seconds at most.
+const THEME_WAIT_SCRIPT = `try{if(/^\\/(homepage|products)/.test(location.pathname)){var l=localStorage,c=l.getItem('pi3d-themes-cache'),v=l.getItem('pi3d-design-version')||(l.getItem('pi3d-design')==='old'?'1.0':c===null?'':(c&&JSON.parse(c).start)||'1.2');if(v!=='1.2'){var h=document.documentElement;h.classList.add('pi3d-wait');setTimeout(function(){h.classList.remove('pi3d-wait')},1200)}}}catch(e){}`;
+
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
@@ -42,8 +47,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    // The script below may add a class before React starts
+    <html lang="en" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_WAIT_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link rel="stylesheet" href={FONTS_HREF} />

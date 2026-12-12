@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { useWords } from '@/components/DesignShell';
+import LogoHexagon from '@/components/LogoHexagon';
 
 export default function Footer() {
   const w = useWords();
@@ -11,22 +12,7 @@ export default function Footer() {
       <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-6">
         {/* Logo + name */}
         <Link href="/homepage" className="flex items-center gap-2">
-          <svg
-            width="28"
-            height="28"
-            viewBox="0 0 36 36"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className="flex-shrink-0"
-            data-part="footer.logo"
-          >
-            <polygon
-              points="18,3 32,10.5 32,25.5 18,33 4,25.5 4,10.5"
-              fill="none"
-              stroke="#7B5EA7"
-              strokeWidth="2.5"
-            />
-          </svg>
+          <LogoHexagon size={28} part="footer.logo" />
           <span data-part="footer.name" className="font-display font-bold text-base text-hex-dark">
             {w('footer.name')}
           </span>

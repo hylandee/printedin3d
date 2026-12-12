@@ -18,7 +18,7 @@ import {
   sanitizePiece,
   PIECE_IDS,
 } from '@/lib/themeParts';
-import { legible, readableOn } from '@/lib/colorMath';
+import { legible, mix, readableOn } from '@/lib/colorMath';
 import { PanelColors, panelColors, panelCss } from '@/lib/themePanels';
 import { sanitizeWords } from '@/lib/themeWords';
 
@@ -303,6 +303,18 @@ export function mergeThemes(stored: unknown): ThemeRecord[] {
   return Array.from(byVersion.values()).sort((a, b) => compareVersions(a.version, b.version));
 }
 
+/** Whether the site can open on this theme. Hidden themes can't be shown, and
+ * the beta is broken on purpose (it flashes and ignores clicks). */
+export function canStart(theme: ThemeRecord): boolean {
+  return !theme.hidden && theme.base !== '0.9';
+}
+
+/** The version people see before they pick one themselves. */
+export function startVersion(stored: unknown, themes: ThemeRecord[]): string {
+  const start = (stored as { start?: unknown } | null)?.start;
+  return themes.some((t) => t.version === start && canStart(t)) ? (start as string) : DEFAULT_VERSION;
+}
+
 /** What gets written to the database: admin-made themes, and built-ins only
  * where they differ from the original. */
 export function toStored(themes: ThemeRecord[]): { themes: ThemeRecord[] } {
@@ -457,11 +469,12 @@ export function buildThemeCss(theme: ThemeRecord): string {
     v('--h-ink-3', surface2);
     css.push(`${sel(...cards)} { background: ${surface} !important; }`);
     css.push(`${sel('.product-img-wrap', '.fixed.inset-0 .modal-spec-card')} { background: ${surface2} !important; }`);
-    css.push(`${sel('.design-menu')} { background: ${rgba(t.surface, Math.max(t.surfaceOpacity, 92))} !important; }`);
+    // Box around the page links, and the phone menu button
+    css.push(`${sel('header nav', 'header .bg-hex-card')} { background: ${surface2} !important; }`);
   }
   if (changed('header', 'headerOpacity')) {
     const h = rgba(t.header, t.headerOpacity);
-    css.push(`${sel('.nav-glass', '.mobile-menu', ...(base === '1.0' ? [] : ['footer']))} { background: ${h} !important; }`);
+    css.push(`${sel('.nav-glass', '.mobile-menu', 'footer')} { background: ${h} !important; }`);
   }
   if (changed('blur')) {
     const f = t.blur > 0 ? `blur(${t.blur}px) saturate(160%)` : 'none';
@@ -470,7 +483,15 @@ export function buildThemeCss(theme: ThemeRecord): string {
   if (changed('text')) {
     v('--color-dark', t.text);
     v('--h-text', t.text);
-    css.push(`${P}, ${sel(`.text-hex-dark${KEEP}`, `h1${KEEP}`, `h2${KEEP}`, `h3${KEEP}`, `.review-card p`, `.design-menu-item`)} { color: ${t.text} !important; }`);
+    css.push(`${P}, ${sel(`.text-hex-dark${KEEP}`, `h1${KEEP}`, `h2${KEEP}`, `h3${KEEP}`, `.review-card p`)} { color: ${t.text} !important; }`);
+    // The page you're on, in the top bar, and the phone menu button's lines
+    css.push(`${sel('header nav a.bg-hex-dark')} { background: ${t.text} !important; color: ${readableOn(t.text)} !important; }`);
+    css.push(`${sel('header button .bg-hex-dark')} { background: ${t.text} !important; }`);
+    if (base === '1.0') css.push(`${sel(`.wait-badge${KEEP}`)} { background: ${rgba(t.text, 9)} !important; }`);
+    if (base === '1.2') {
+      // 1.2 paints its big titles as white glass instead of using the text color
+      css.push(`${sel('h1.font-display', 'h2.font-display.text-5xl', 'h2.font-display.text-6xl', '.hero-title', '.hero-title .outline')} { background-image: radial-gradient(80% 50% at 25% 8%, ${rgba(t.text, 85)} 0%, ${rgba(t.text, 0)} 60%), linear-gradient(175deg, ${rgba(t.text, 42)} 0%, ${rgba(t.text, 12)} 40%, ${rgba(t.text, 20)} 70%, ${rgba(t.text, 40)} 100%) !important; -webkit-text-stroke-color: ${rgba(t.text, 80)} !important; }`);
+    }
   }
   if (changed('textDim')) {
     v('--color-mid', t.textDim);
@@ -492,6 +513,7 @@ export function buildThemeCss(theme: ThemeRecord): string {
     v('--h-violet-hi', t.highlight);
     css.push(`${sel(`.bg-hex-purple${KEEP}`)} { background-color: ${t.highlight} !important; }`);
     css.push(`${sel(`.text-hex-purple${KEEP}`)} { color: ${t.highlight} !important; }`);
+    if (base === '1.0') css.push(`${sel(`.price-badge${KEEP}`)} { color: ${readableOn(t.highlight)} !important; }`);
   }
   if (changed('border', 'borderOpacity')) {
     v('--color-border', border);
@@ -532,6 +554,13 @@ export function buildThemeCss(theme: ThemeRecord): string {
   const popup = '.fixed.inset-0 > .pi3d-popup:not(.seasonal-popup)';
   const c = themePanel(theme);
   if (c) {
+    // Version dropdown: solid, and every row readable, whichever colors changed
+    css.push(`${sel('.design-toggle')} { color: ${legible(t.text, t.background)} !important; }`);
+    css.push(`${sel('.design-menu')} { background: ${c.panel} !important; border-color: ${c.line} !important; }`);
+    css.push(`${sel('.design-menu-item')} { background: transparent !important; color: ${c.text} !important; }`);
+    css.push(`${sel('.design-menu-item:hover')} { background: ${mix(c.panel, c.text, 0.12)} !important; }`);
+    css.push(`${sel('.design-menu-item.is-active')} { background: ${c.text} !important; color: ${c.panel} !important; }`);
+
     const root = `${P} ${popup}`;
     const alpha = Math.min(100, Math.max(t.surfaceOpacity, 95));
     css.push(`${root} { background: ${rgba(c.panel, alpha)} !important; color: ${c.text} !important; border: ${t.borderWidth}px solid ${c.line} !important; }`);
@@ -555,7 +584,13 @@ export function buildThemeCss(theme: ThemeRecord): string {
   }
 
   // Repeated so a part's own look always beats the whole-site settings above
-  const parts = partCss(P.repeat(12), o.parts, fontStack, t.text);
+  const buttonFill = (id: string) => {
+    if (id.endsWith('.price')) return base === '1.0' ? t.highlight : 'transparent';
+    if (!['hero.button', 'header.shop', 'reviews.button', 'products.view', 'popup.button'].includes(id)) return 'transparent';
+    // 1.2's own buttons are clear glass
+    return base === '1.2' && !changed('accent') ? 'rgba(255, 255, 255, 0.2)' : t.accent;
+  };
+  const parts = partCss(P.repeat(12), o.parts, fontStack, t.text, buttonFill);
   if (parts) css.push(parts);
 
   if (vars.length) css.unshift(`${PP} { ${vars.join(' ')} }`);

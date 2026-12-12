@@ -7,7 +7,7 @@ import { HEX_DEFAULTS, MOTION_SECONDS, pieceDefaults, rgba } from '@/lib/themePa
 
 
 export default function HeroSection() {
-  const { design, base, parts, pieces } = useDesign();
+  const { design, base, parts, pieces, pulseColor } = useDesign();
   const w = useWords();
   const isOld = design === 'old';
   const hex = parts['hero.hexagon'] ?? {};
@@ -41,7 +41,8 @@ export default function HeroSection() {
   };
 
   // ── Decorations ("pieces"), drawn from the theme's settings ───────────────
-  const { grid, ring, cornerGlows, hexGlow, pulse } = pieces;
+  const { grid, ring, cornerGlows, hexGlow } = pieces;
+  const pulse = pulseColor('hero.button');
   const gridDefaults = pieceDefaults(base).grid;
   // 1.1's grid follows the theme's border color unless the grid is recolored
   const gridLine = base === '1.1' && grid.color === gridDefaults.color && grid.opacity === gridDefaults.opacity
@@ -70,7 +71,7 @@ export default function HeroSection() {
   if (hex.color || hex.color2) hexStroke.stroke = hex.color2 ? 'url(#pi3d-hex-gradient)' : hex.color;
   if (hex.thickness) hexStroke.strokeWidth = hex.thickness;
   if (hex.hexFill === 'solid') hexStroke.fill = hex.fillColor ?? hex.color ?? hexDefaults.color;
-  if (hex.hexFill === 'glass') hexStroke.fill = 'rgba(255, 255, 255, 0.14)';
+  if (hex.hexFill === 'glass') hexStroke.fill = 'url(#pi3d-hex-glass)';
 
   return (
     <section
@@ -148,8 +149,8 @@ export default function HeroSection() {
                   <Link
                     href="/products"
                     data-part="hero.button"
-                    className={`btn-yellow text-base px-8 py-4 ${pulse.on ? 'pi3d-pulse' : ''}`}
-                    style={pulse.on ? ({ '--pi3d-pulse': pulse.color } as React.CSSProperties) : undefined}
+                    className={`btn-yellow text-base px-8 py-4 ${pulse ? 'pi3d-pulse' : ''}`}
+                    style={pulse ? ({ '--pi3d-pulse': pulse } as React.CSSProperties) : undefined}
                   >
                     {w('hero.button')}
                   </Link>
@@ -167,8 +168,8 @@ export default function HeroSection() {
                 <Link
                   href="/products"
                   data-part="hero.button"
-                  className={`btn-yellow text-base px-8 py-4 ${pulse.on ? 'pi3d-pulse' : ''}`}
-                  style={pulse.on ? ({ '--pi3d-pulse': pulse.color } as React.CSSProperties) : undefined}
+                  className={`btn-yellow text-base px-8 py-4 ${pulse ? 'pi3d-pulse' : ''}`}
+                  style={pulse ? ({ '--pi3d-pulse': pulse } as React.CSSProperties) : undefined}
                 >
                   {w('hero.button')}
                 </Link>
@@ -186,8 +187,10 @@ export default function HeroSection() {
           >
             {hexGlow.on && !hexGlow.big && (
               <div
-                className="absolute inset-0 rounded-full opacity-20 pointer-events-none"
+                className="absolute inset-0 rounded-full pointer-events-none"
                 style={{
+                  // 0.2 is 1.0's faint look; stronger settings climb to full
+                  opacity: Math.min(1, 0.2 * Math.max(1, glowStrength) ** 1.5),
                   background: `radial-gradient(circle, ${rgba(hexGlow.color!, 35 * glowStrength)} 0%, transparent 65%)`,
                   filter: 'blur(30px)',
                 }}
@@ -207,6 +210,17 @@ export default function HeroSection() {
                 xmlns="http://www.w3.org/2000/svg"
                 className={`w-full max-w-xs md:max-w-sm lg:max-w-md transition-transform duration-700 ease-in-out ${spinning ? 'rotate-180' : 'rotate-0'}`}
               >
+                {hex.hexFill === 'glass' && (
+                  <defs>
+                    {/* A shine plus the hexagon's own color, so it shows on light and dark pages */}
+                    <linearGradient id="pi3d-hex-glass" x1="0.15" y1="0" x2="0.85" y2="1">
+                      <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.7" />
+                      <stop offset="35%" stopColor={hex.color ?? hexDefaults.color} stopOpacity="0.15" />
+                      <stop offset="70%" stopColor={hex.color2 ?? hex.color ?? hexDefaults.color} stopOpacity="0.25" />
+                      <stop offset="100%" stopColor={hex.color2 ?? hex.color ?? hexDefaults.color} stopOpacity="0.5" />
+                    </linearGradient>
+                  </defs>
+                )}
                 {hex.color2 && (
                   <defs>
                     <linearGradient id="pi3d-hex-gradient" x1="0" y1="0" x2="1" y2="1">

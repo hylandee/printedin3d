@@ -8,10 +8,11 @@ function readVersion(): string {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved === '0.9' || saved === '1.0' || saved === '1.1' || saved === '1.2') return saved;
-    // Admin-made themes use the icon of the design they're built on
+    // Admin-made themes, and the theme the site opens on, use the icon of the
+    // design they're built on
     const base = localStorage.getItem('pi3d-design-base');
-    if (saved && (base === '1.0' || base === '1.1' || base === '1.2')) return base;
-    if (localStorage.getItem('pi3d-design') === 'old') return '1.0';
+    if (localStorage.getItem('pi3d-design') === 'old' && !saved) return '1.0';
+    if ((base === '1.0' || base === '1.1' || base === '1.2')) return base;
   } catch {}
   return '1.2';
 }

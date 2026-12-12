@@ -4,7 +4,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useDesign, useWords } from '@/components/DesignShell';
+import LogoHexagon from '@/components/LogoHexagon';
 import { themeLabel } from '@/lib/themes';
+import { useThemeState } from '@/lib/themeStore';
 
 function VersionDropdown() {
   const { version, setVersion, themes } = useDesign();
@@ -71,9 +73,11 @@ export default function Header() {
   const [menuOpen, setMenuOpen] = useState(false);
   // Page addresses end in a slash on the live site
   const pathname = usePathname()?.replace(/\/$/, '');
-  const { pieces } = useDesign();
+  const pulse = useDesign().pulseColor('header.shop');
+  // In the theme editor, show the bar's color without having to scroll down
+  const editing = useThemeState().preview?.tokens;
+  const filled = scrolled || editing?.header !== undefined || editing?.headerOpacity !== undefined;
   const w = useWords();
-  const pulse = pieces.pulse;
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 40);
@@ -102,28 +106,13 @@ export default function Header() {
       <header
         data-part="header.bar"
         className={`fixed top-0 left-0 w-full z-50 transition-all duration-500 ${
-          scrolled ? 'nav-glass py-3' : 'py-5'
+          filled ? 'nav-glass py-3' : 'py-5'
         }`}
       >
         <div className="max-w-7xl mx-auto px-5 md:px-8 flex items-center justify-between">
           {/* Logo */}
           <Link href="/homepage" className="flex items-center gap-2.5 group">
-            <svg
-              width="36"
-              height="36"
-              viewBox="0 0 36 36"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              className="flex-shrink-0 transition-transform duration-300"
-              data-part="header.logo"
-            >
-              <polygon
-                points="18,3 32,10.5 32,25.5 18,33 4,25.5 4,10.5"
-                fill="none"
-                stroke="#7B5EA7"
-                strokeWidth="2.5"
-              />
-            </svg>
+            <LogoHexagon size={36} part="header.logo" />
             <span data-part="header.name" className="font-display font-bold text-xl tracking-tight text-hex-dark">
               {w('header.name')}
             </span>
@@ -154,8 +143,8 @@ export default function Header() {
             <Link
               href="/products"
               data-part="header.shop"
-              className={`btn-yellow text-sm ${pulse.on ? 'pi3d-pulse' : ''}`}
-              style={pulse.on ? ({ '--pi3d-pulse': pulse.color } as React.CSSProperties) : undefined}
+              className={`btn-yellow text-sm ${pulse ? 'pi3d-pulse' : ''}`}
+              style={pulse ? ({ '--pi3d-pulse': pulse } as React.CSSProperties) : undefined}
             >
               {w('header.shop')}
             </Link>

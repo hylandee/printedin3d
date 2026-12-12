@@ -57,19 +57,17 @@ export interface PartDef {
   area: string;
   kind: PartKind;
   help: string;
-  /** Extra selector the box look applies with, e.g. the header bar only once scrolled. */
-  boxWhen?: string;
 }
 
 export const PART_DEFS: PartDef[] = [
-  { id: 'hero.hexagon', area: 'Homepage top', kind: 'hexagon', label: 'Big hexagon', help: 'The large hexagon on the right side of the homepage. Change its color, thickness and how it moves.' },
+  { id: 'hero.hexagon', area: 'Homepage top', kind: 'hexagon', label: 'Big hexagon', help: 'The large hexagon on the right side of the homepage. The small ones in the top and bottom bars copy its color and thickness.' },
   { id: 'hero.title1', area: 'Homepage top', kind: 'text', label: '“3D”', help: 'The top word of the giant title on the homepage.' },
   { id: 'hero.title2', area: 'Homepage top', kind: 'text', label: '“Things”', help: 'The bottom word of the giant title, under “3D”.' },
   { id: 'hero.madeBy', area: 'Homepage top', kind: 'text', label: '“Made by Silas”', help: 'The short line next to the “Browse Products” button.' },
   { id: 'hero.button', area: 'Homepage top', kind: 'button', label: '“Browse Products” button', help: 'The big button under the title that takes people to the shop.' },
 
-  { id: 'header.bar', area: 'Top bar', kind: 'box', label: 'Top bar background', help: 'The strip across the top of the page. It only fills in after you scroll down a little.', boxWhen: '.nav-glass' },
-  { id: 'header.logo', area: 'Top bar', kind: 'icon', label: 'Small hexagon logo', help: 'The little hexagon in the top left corner, next to the site name.' },
+  { id: 'header.bar', area: 'Top bar', kind: 'box', label: 'Top bar background', help: 'The strip across the top of the page. Once you change it, it shows all the time, not just after scrolling.' },
+  { id: 'header.logo', area: 'Top bar', kind: 'icon', label: 'Small hexagon logo', help: 'The little hexagon in the top left corner. It matches the big hexagon’s color and thickness unless you change it here.' },
   { id: 'header.name', area: 'Top bar', kind: 'text', label: '“Printed In 3D”', help: 'The site name in the top left corner.' },
   { id: 'header.links', area: 'Top bar', kind: 'box', label: 'Box around the page links', help: 'The rounded box that holds the “Home” and “Products” links (computer screens only).' },
   { id: 'header.link', area: 'Top bar', kind: 'text', label: '“Home” and “Products” links', help: 'The links to the other pages. This also changes them in the phone menu.' },
@@ -119,7 +117,7 @@ export const PART_DEFS: PartDef[] = [
   { id: 'popup.field', area: 'Ordering popup', kind: 'box', label: 'Name box', help: 'The box where people type their name to join the waiting list.' },
 
   { id: 'footer.bar', area: 'Bottom bar', kind: 'box', label: 'Bottom bar background', help: 'The strip at the very bottom of every page.' },
-  { id: 'footer.logo', area: 'Bottom bar', kind: 'icon', label: 'Small hexagon logo', help: 'The little hexagon in the bottom left corner.' },
+  { id: 'footer.logo', area: 'Bottom bar', kind: 'icon', label: 'Small hexagon logo', help: 'The little hexagon in the bottom left corner. It matches the big hexagon’s color and thickness unless you change it here.' },
   { id: 'footer.name', area: 'Bottom bar', kind: 'text', label: '“Printed In 3D”', help: 'The site name in the bottom left corner.' },
   { id: 'footer.link', area: 'Bottom bar', kind: 'text', label: 'Links', help: 'The “Home”, “Products” and “Waiting List” links in the bottom bar.' },
   { id: 'footer.copy', area: 'Bottom bar', kind: 'text', label: '“© 2026…” line', help: 'The small copyright line in the bottom right corner.' },
@@ -286,8 +284,9 @@ export function rgba(hex: string, percent: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${Math.round(Math.max(0, Math.min(100, percent))) / 100})`;
 }
 
-/** CSS for text-like parts (text and buttons). Hexagon settings are applied in the hero itself. */
-export function partCss(scope: string, parts: Record<string, PartStyle> | undefined, fontStack: (name: string) => string, themeText: string): string {
+/** CSS for text-like parts (text and buttons). Hexagon settings are applied in
+ * the hero itself. `buttonFill` gives a button's color when the part has none. */
+export function partCss(scope: string, parts: Record<string, PartStyle> | undefined, fontStack: (name: string) => string, themeText: string, buttonFill: (id: string) => string): string {
   if (!parts) return '';
   const rules: string[] = [];
   for (const [id, p] of Object.entries(parts)) {
@@ -323,7 +322,7 @@ export function partCss(scope: string, parts: Record<string, PartStyle> | undefi
         add('-webkit-backdrop-filter', p.blur ? `blur(${p.blur}px)` : 'none');
       }
       if (p.shadow !== undefined) add('box-shadow', p.shadow ? `0 ${Math.round(p.shadow / 6)}px ${Math.round(p.shadow / 2)}px rgba(0,0,0,${(p.shadow / 200).toFixed(2)})` : 'none');
-      if (d.length) rules.push(`${sel}${def.boxWhen ?? ''} { ${d.join(' ')} }`);
+      if (d.length) rules.push(`${sel} { ${d.join(' ')} }`);
       continue;
     }
     if (p.font) add('font-family', fontStack(p.font));
@@ -336,6 +335,22 @@ export function partCss(scope: string, parts: Record<string, PartStyle> | undefi
     }
     const fill = p.fill ?? (p.color ? 'solid' : undefined);
     const color = p.color ?? themeText;
+    // Patterned letters are a background cut to the shape of the text. A button
+    // needs a second, uncut layer under it, or its own color disappears.
+    const patterned = (pattern: string) => {
+      if (def.kind !== 'button') {
+        add('background-image', pattern);
+        add('-webkit-background-clip', 'text');
+        add('background-clip', 'text');
+        return;
+      }
+      const under = p.background ?? buttonFill(id);
+      const layers = pattern.split(/, (?=linear-gradient)/).length;
+      const clip = `${'text, '.repeat(layers)}border-box`;
+      add('background', `${pattern}, linear-gradient(${under}, ${under})`);
+      add('-webkit-background-clip', clip);
+      add('background-clip', clip);
+    };
     if (fill === 'solid') {
       add('color', color);
       add('-webkit-text-fill-color', color);
@@ -350,16 +365,12 @@ export function partCss(scope: string, parts: Record<string, PartStyle> | undefi
       add('color', 'transparent');
       add('-webkit-text-fill-color', 'transparent');
       add('-webkit-text-stroke', `1.5px ${rgba(color, 80)}`);
-      add('background-image', `radial-gradient(80% 50% at 25% 8%, rgba(255,255,255,0.85) 0%, rgba(255,255,255,0) 60%), linear-gradient(175deg, ${rgba(color, 42)} 0%, ${rgba(color, 10)} 40%, ${rgba(color, 18)} 70%, ${rgba(color, 40)} 100%)`);
-      add('-webkit-background-clip', 'text');
-      add('background-clip', 'text');
+      patterned(`radial-gradient(80% 50% at 25% 8%, rgba(255,255,255,0.85) 0%, rgba(255,255,255,0) 60%), linear-gradient(175deg, ${rgba(color, 42)} 0%, ${rgba(color, 10)} 40%, ${rgba(color, 18)} 70%, ${rgba(color, 40)} 100%)`);
     } else if (fill === 'gradient') {
       add('color', 'transparent');
       add('-webkit-text-fill-color', 'transparent');
       add('-webkit-text-stroke', '0');
-      add('background-image', `linear-gradient(135deg, ${color} 0%, ${p.color2 ?? color} 100%)`);
-      add('-webkit-background-clip', 'text');
-      add('background-clip', 'text');
+      patterned(`linear-gradient(135deg, ${color} 0%, ${p.color2 ?? color} 100%)`);
     }
     const filters: string[] = [];
     if (p.glow && (p.glowSize ?? 12) > 0) filters.push(`drop-shadow(0 0 ${p.glowSize ?? 12}px ${p.glow})`);

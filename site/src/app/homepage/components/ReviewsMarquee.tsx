@@ -338,10 +338,6 @@ export default function ReviewsMarquee() {
         .reviews-track:hover {
           animation-play-state: paused;
         }
-        /* Less motion: no scrolling row, swipe or scroll it by hand instead */
-        @media (prefers-reduced-motion: reduce) {
-          .reviews-track { animation: none; width: auto; overflow-x: auto; }
-        }
       `}</style>
       <div
         className={`reviews-track ${zigzag.on ? 'reviews-zigzag' : ''}`}

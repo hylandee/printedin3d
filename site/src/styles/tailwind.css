@@ -54,6 +54,11 @@ html {
   }
 }
 
+/* Set by the script in layout.tsx while the right theme loads */
+.pi3d-wait body {
+  visibility: hidden;
+}
+
 body {
   background-color: var(--bg-primary);
   color: var(--color-dark);
@@ -1487,11 +1492,6 @@ body {
   margin-left: 0 !important;
 }
 
-/* Top-left logo hexagon: white in 1.2 */
-.home-glass header a svg polygon {
-  stroke: #ffffff !important;
-}
-
 /* Glass surfaces */
 .home-glass .nav-glass {
   background: rgba(11, 31, 46, 0.55);
@@ -2466,13 +2466,6 @@ body.pi3d-peek .secret-panel.secret-panel.secret-panel.secret-panel {
 
 .pi3d-pulse {
   animation: pi3dPulse 2.5s ease-in-out infinite !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pi3d-anim,
-  .pi3d-pulse {
-    animation: none !important;
-  }
 }
 
 /* Theme editor pick mode: click a part of the page to edit it */

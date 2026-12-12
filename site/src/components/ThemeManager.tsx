@@ -4,12 +4,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   BUILTIN_THEMES,
+  DEFAULT_VERSION,
   MAX_TITLE_LENGTH,
   NUMBER_RANGES,
   ThemeRecord,
   ThemeTokens,
   TokenKey,
   VERSION_PATTERN,
+  canStart,
   compareVersions,
   onlyOverrides,
   resolveTokens,
@@ -51,6 +53,8 @@ interface PageLook {
   color: string | null;
   font: string;
   weight: number;
+  italic: boolean;
+  caps: boolean;
   background: string | null;
   border: string | null;
   radius: number;
@@ -59,7 +63,7 @@ interface PageLook {
 
 function readPartFromPage(id: string): PageLook {
   const el = document.querySelector(`.grain-overlay [data-part="${id}"]`);
-  const none: PageLook = { color: null, font: '', weight: 400, background: null, border: null, radius: 0, thickness: 2 };
+  const none: PageLook = { color: null, font: '', weight: 400, italic: false, caps: false, background: null, border: null, radius: 0, thickness: 2 };
   if (!el) return none;
   const kind = PART_BY_ID.get(id)?.kind;
   const target = kind === 'hexagon' || kind === 'icon' ? el.querySelector('svg > polygon, polygon') ?? el : kind === 'stars' ? el.querySelector('.star-on') ?? el : el;
@@ -74,6 +78,8 @@ function readPartFromPage(id: string): PageLook {
     color,
     font: cs.fontFamily.split(',')[0].replace(/["']/g, '').trim(),
     weight: Number(cs.fontWeight) || 400,
+    italic: cs.fontStyle === 'italic',
+    caps: cs.textTransform === 'uppercase',
     background: cssColorToHex(box.backgroundColor),
     border: cssColorToHex(box.borderBottomColor),
     radius: parseFloat(box.borderTopLeftRadius) || 0,
@@ -148,7 +154,7 @@ function Section({ title, hint, open, onToggle, children }: { title: string; hin
 }
 
 export default function ThemeManager() {
-  const { themes } = useThemeState();
+  const { themes, start } = useThemeState();
   const [mode, setMode] = useState<'list' | 'add' | 'edit'>('list');
   const [tab, setTab] = useState<Tab>('easy');
   const [openSection, setOpenSection] = useState<string | null>(null);
@@ -390,10 +396,10 @@ export default function ThemeManager() {
     setMode('list');
   };
 
-  const persist = async (list: ThemeRecord[], message: string) => {
+  const persist = async (list: ThemeRecord[], message: string, opensWith = start) => {
     setSaving(true);
     setError('');
-    const problem = await saveThemes(list);
+    const problem = await saveThemes(list, opensWith);
     setSaving(false);
     if (problem) {
       setError(`Could not save: ${problem}. Check you are signed in.`);
@@ -415,12 +421,28 @@ export default function ThemeManager() {
     }
     const finished = { ...draft, version, title: draft.title.trim() };
     const list = editingVersion === null ? [...themes, finished] : themes.map((t) => (t.version === editingVersion ? finished : t));
-    persist(list, `Saved “${themeLabel(finished)}”. Visitors can pick it from the version menu${finished.hidden ? ' once you unhide it' : ''}.`);
+    let message = `Saved “${themeLabel(finished)}”. Visitors can pick it from the version menu${finished.hidden ? ' once you unhide it' : ''}.`;
+    let opensWith = start;
+    if (editingVersion === start) {
+      opensWith = canStart(finished) ? version : DEFAULT_VERSION;
+      if (opensWith !== version) message += ` Because it’s hidden, the site opens on v${DEFAULT_VERSION} again.`;
+    }
+    persist(list, message, opensWith);
+  };
+
+  const chooseStart = (version: string) => {
+    const theme = themes.find((t) => t.version === version);
+    if (theme) persist(themes, `The site now opens on “${themeLabel(theme)}”.`, version);
   };
 
   const remove = () => {
     if (!draft || editingVersion === null || draft.builtin) return;
-    persist(themes.filter((t) => t.version !== editingVersion), `Deleted v${editingVersion}.`);
+    const wasStart = editingVersion === start;
+    persist(
+      themes.filter((t) => t.version !== editingVersion),
+      `Deleted v${editingVersion}.${wasStart ? ` The site opens on v${DEFAULT_VERSION} again.` : ''}`,
+      wasStart ? DEFAULT_VERSION : start,
+    );
   };
 
   // ── Controls (plain functions, not components, so pickers aren't rebuilt mid-drag) ──
@@ -656,7 +678,7 @@ export default function ThemeManager() {
     );
 
     if (def.kind === 'icon') {
-      const color = p.color ?? page.color ?? '#7B5EA7';
+      const color = p.color ?? page.color ?? draft.tokens.parts?.['hero.hexagon']?.color ?? '#7B5EA7';
       return (
         <div className="flex flex-col gap-3" onMouseEnter={() => hintPart(id)} onMouseLeave={clearPartHint}>
           {header}
@@ -720,6 +742,9 @@ export default function ThemeManager() {
       );
     }
 
+    // The words' color was picked by us (to stay readable), not by the admin
+    const autoWords = p.color === undefined || (p.background !== undefined && p.color === readableOn(p.background));
+    const isButton = def.kind === 'button';
     const font = p.font ?? page.font;
     const weights = (draft.tokens.fontWeights?.[font]?.split(';').map(Number)) ?? [100, 200, 300, 400, 500, 600, 700, 800, 900];
     const textColor = p.color ?? page.color ?? resolved?.text ?? '#000000';
@@ -727,7 +752,7 @@ export default function ThemeManager() {
       <div className="flex flex-col gap-3" onMouseEnter={() => hintPart(id)} onMouseLeave={clearPartHint}>
         {header}
         {partWords(id)}
-        {def.kind === 'button' && field('Button color', 'The color of the button itself. The words switch to black or white so they stay easy to read.', colorInput(p.background ?? resolved?.accent ?? '#F5C842', (v) => set({ background: v, color: p.color && p.fill !== undefined ? p.color : readableOn(v), fill: p.fill ?? 'solid' }, 'bg'), 'Button color'), () => set({ background: undefined }, 'bg'), p.background !== undefined)}
+        {def.kind === 'button' && field('Button color', 'The color of the button itself. The words switch to black or white so they stay easy to read.', colorInput(p.background ?? page.background ?? resolved?.accent ?? '#F5C842', (v) => set({ background: v, color: autoWords ? readableOn(v) : p.color, fill: p.fill ?? 'solid' }, 'bg'), 'Button color'), () => set({ background: undefined, ...(autoWords && p.fill === 'solid' ? { color: undefined, fill: undefined } : {}) }, 'bg'), p.background !== undefined)}
         {field('Font', 'The style of the letters. Pick one from the list, or search any Google Font by name or type (like “handwriting”).', (
           <FontPicker
             value={font}
@@ -746,11 +771,11 @@ export default function ThemeManager() {
           </select>
         ), () => set({ weight: undefined }, 'weight'), p.weight !== undefined)}
         <div className="flex gap-4">
-          {checkbox('Italic', p.italic ?? false, (v) => set({ italic: v }, 'italic'))}
-          {checkbox('ALL CAPS', p.caps ?? false, (v) => set({ caps: v }, 'caps'))}
+          {checkbox('Italic', p.italic ?? page.italic, (v) => set({ italic: v }, 'italic'))}
+          {checkbox('ALL CAPS', p.caps ?? page.caps, (v) => set({ caps: v }, 'caps'))}
         </div>
         {field('Letter style', 'Solid: plain colored letters. Outline: only the edges of the letters. Glass: shiny see-through letters (like 1.2). 2 colors: letters that blend from one color to another.', segmented<FillStyle>([['solid', 'Solid'], ['outline', 'Outline'], ['glass', 'Glass'], ['gradient', '2 colors']], p.fill, (v) => set({ fill: v, color: p.color ?? textColor, color2: v === 'gradient' ? p.color2 ?? highlight : p.color2 }, 'fill')), () => set({ fill: undefined, color: undefined, color2: undefined }, 'fill'), p.fill !== undefined || p.color !== undefined)}
-        {field(p.fill === 'gradient' ? 'First color' : 'Color', p.fill === 'gradient' ? 'The color the letters start with on the left.' : 'The color of the letters.', colorInput(textColor, (v) => set({ color: v }, 'color'), 'Text color'))}
+        {field(p.fill === 'gradient' ? 'First color' : isButton ? 'Word color' : 'Color', p.fill === 'gradient' ? 'The color the letters start with on the left.' : isButton ? 'The color of the words on the button. For the button itself, use “Button color” at the top.' : 'The color of the letters.', colorInput(textColor, (v) => set({ color: v }, 'color'), 'Text color'))}
         {p.fill === 'gradient' && field('Second color', 'The color the letters blend into on the right.', colorInput(p.color2 ?? highlight, (v) => set({ color2: v }, 'color2'), 'Second text color'))}
         {field('Glow', 'A colored light that shines around the letters. Pick the color, then slide right for a bigger glow. All the way left turns it off.', (
           <div className="flex items-center gap-2">
@@ -817,7 +842,7 @@ export default function ThemeManager() {
           </>
         );
       case 'pulse':
-        return field('Pulse color', 'The color of the glow that pulses around the buttons.', colorInput(piece.color!, (v) => set({ color: v }, 'color'), 'Pulse color'));
+        return field('Pulse color', 'The color of the glow that pulses around the buttons. It matches each button until you pick one here.', colorInput(draft?.tokens.pieces?.pulse?.color ?? resolved?.accent ?? piece.color!, (v) => set({ color: v }, 'color'), 'Pulse color'));
       case 'zigzag':
         return field('How far up and down', 'How much higher and lower the cards sit. All the way left makes a straight line.', range(piece.size!, 0, 40, 1, (n) => set({ size: n }, 'size'), ['A little', 'A lot']));
     }
@@ -1166,7 +1191,7 @@ export default function ThemeManager() {
               {colorRow('Faded text', 'textDim', 'Lighter writing for less important things, like descriptions and small notes.')}
               {colorRow('Buttons', 'accent', 'The color of the main buttons.')}
               {colorRow('Button text', 'accentText', 'The color of the words on the main buttons.')}
-              {colorRow('Highlights', 'highlight', 'An extra color for small eye-catching things like price tags, badges and links.')}
+              {colorRow('Highlights', 'highlight', 'An extra color for small eye-catching things like labels and badges. In themes built on 1.0, price tags too.')}
               {colorRow('Borders', 'border', 'The thin lines around boxes and the menu.')}
             </Section>
             <Section title="Fonts" hint="Letter styles and size" open={openSection === 'Fonts'} onToggle={() => toggleSection('Fonts')}>
@@ -1265,6 +1290,18 @@ export default function ThemeManager() {
       <button type="button" onClick={startAdd} className="w-full bg-purple-600 hover:bg-purple-700 text-white rounded-lg py-2.5 text-sm font-bold">
         + Make a new theme
       </button>
+      <label className="flex flex-col gap-1 rounded-xl border border-gray-200 bg-white p-3 text-sm text-gray-800">
+        <span className="font-semibold">First theme people see</span>
+        <select value={start} disabled={saving} onChange={(e) => chooseStart(e.target.value)} className={inputCls}>
+          {themes.filter((t) => t.base !== '0.9').map((t) => (
+            <option key={t.version} value={t.version} disabled={!canStart(t)}>
+              v{themeLabel(t)}{t.hidden ? ' (hidden, unhide it first)' : ''}
+            </option>
+          ))}
+        </select>
+        <span className="text-xs text-gray-500">The site opens on this one. People who already picked a theme from the version menu keep theirs.</span>
+      </label>
+      {error && <p role="alert" className="text-sm font-semibold text-red-600">{error}</p>}
       <div className="flex flex-col gap-1">
         {themes.map((t) => {
           const edited = t.builtin && Object.keys(t.tokens).length > 0;
@@ -1274,7 +1311,7 @@ export default function ThemeManager() {
               <Swatch tokens={resolveTokens(t)} />
               <div className="flex-1 min-w-0">
                 <p className="font-semibold text-gray-800 break-words">v{themeLabel(t)}</p>
-                <p className="text-xs text-gray-500">{status}{t.hidden ? ' · hidden' : ''}</p>
+                <p className="text-xs text-gray-500">{status}{t.hidden ? ' · hidden' : ''}{t.version === start ? ' · people see this first' : ''}</p>
               </div>
               {t.base !== '0.9' && (
                 <button type="button" onClick={() => openEditor({ ...t, tokens: { ...t.tokens } }, t.version)} className="flex-shrink-0 text-sm font-bold bg-purple-600 text-white rounded-lg px-3 py-2 hover:bg-purple-700">

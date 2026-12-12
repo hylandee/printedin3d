@@ -110,7 +110,7 @@ export const TOKEN_TARGETS: Partial<Record<TokenKey, string>> = {
   text: 'h1, h2, h3, .text-hex-dark, .review-card p',
   textDim: '.text-hex-muted, .text-hex-mid',
   accent: '.btn-yellow', accentText: '.btn-yellow', buttonRadius: `${BUTTONS}, .price-badge, header nav`,
-  highlight: '.bg-hex-purple, .text-hex-purple, .price-badge',
+  highlight: '.bg-hex-purple, .text-hex-purple',
   border: `${CARDS}, header nav, .border-hex-border`, borderOpacity: `${CARDS}, header nav, .border-hex-border`,
   fontHeading: 'h1, h2, h3', fontBody: 'main p, main li', fontMono: '.h-mono, header nav a',
   textSize: 'main',
