@@ -69,7 +69,7 @@ export const PART_DEFS: PartDef[] = [
   { id: 'header.bar', area: 'Top bar', kind: 'box', label: 'Top bar background', help: 'The strip across the top of the page. Once you change it, it shows all the time, not just after scrolling.' },
   { id: 'header.logo', area: 'Top bar', kind: 'icon', label: 'Small hexagon logo', help: 'The little hexagon in the top left corner. It matches the big hexagon’s color and thickness unless you change it here.' },
   { id: 'header.name', area: 'Top bar', kind: 'text', label: '“Printed In 3D”', help: 'The site name in the top left corner.' },
-  { id: 'header.links', area: 'Top bar', kind: 'box', label: 'Box around the page links', help: 'The rounded box that holds the “Home” and “Products” links (computer screens only).' },
+  { id: 'header.links', area: 'Top bar', kind: 'box', label: 'Box around the page links', help: 'The rounded box that holds the page links (computer screens only).' },
   { id: 'header.link', area: 'Top bar', kind: 'text', label: '“Home” and “Products” links', help: 'The links to the other pages. This also changes them in the phone menu.' },
   { id: 'header.version', area: 'Top bar', kind: 'button', label: 'Version button', help: 'The small “v1.2” button that lets visitors switch between looks.' },
   { id: 'header.shop', area: 'Top bar', kind: 'button', label: '“Shop Now” button', help: 'The button in the top right corner (and at the bottom of the phone menu).' },
@@ -107,10 +107,9 @@ export const PART_DEFS: PartDef[] = [
   { id: 'popup.text', area: 'Ordering popup', kind: 'text', label: 'Small writing', help: 'The sentence under each title, like “Special colors are +$2”.' },
   { id: 'popup.picture', area: 'Ordering popup', kind: 'box', label: 'Box behind the picture', help: 'The box the product photo sits in.' },
   { id: 'popup.info', area: 'Ordering popup', kind: 'box', label: 'Material and wait boxes', help: 'The two small boxes that show what it’s made of and how long it takes.' },
-  { id: 'popup.price', area: 'Ordering popup', kind: 'button', label: 'Price tag', help: 'The price on the first step, and the total before people say yes.' },
-  { id: 'popup.button', area: 'Ordering popup', kind: 'button', label: 'Main buttons', help: 'The buttons that move to the next step: “Buy”, “Next”, “Yes” and “Add Me to the List”.' },
-  { id: 'popup.no', area: 'Ordering popup', kind: 'button', label: '“No” button', help: 'The outlined button next to “Yes” when people see the total price.' },
-  { id: 'popup.back', area: 'Ordering popup', kind: 'text', label: '“← Back” link', help: 'The small link at the top of the color step.' },
+  { id: 'popup.price', area: 'Ordering popup', kind: 'button', label: 'Price tag', help: 'The price on the first screen, and the total above the order button.' },
+  { id: 'popup.button', area: 'Ordering popup', kind: 'button', label: 'Main buttons', help: 'The big buttons, like “Buy” and “Add Me to the List”.' },
+  { id: 'popup.back', area: 'Ordering popup', kind: 'text', label: '“← Back” link', help: 'The small link at the top of the order screen.' },
   { id: 'popup.choice', area: 'Ordering popup', kind: 'box', label: 'Color choices', help: 'The box around each color people can pick. The picked one gets an extra line around it.' },
   { id: 'popup.choiceName', area: 'Ordering popup', kind: 'text', label: 'Color names', help: 'The words “Red”, “Blue” and so on next to each color.' },
   { id: 'popup.extra', area: 'Ordering popup', kind: 'text', label: '“+$2” on special colors', help: 'The extra cost shown on special colors like Gold.' },
@@ -119,7 +118,7 @@ export const PART_DEFS: PartDef[] = [
   { id: 'footer.bar', area: 'Bottom bar', kind: 'box', label: 'Bottom bar background', help: 'The strip at the very bottom of every page.' },
   { id: 'footer.logo', area: 'Bottom bar', kind: 'icon', label: 'Small hexagon logo', help: 'The little hexagon in the bottom left corner. It matches the big hexagon’s color and thickness unless you change it here.' },
   { id: 'footer.name', area: 'Bottom bar', kind: 'text', label: '“Printed In 3D”', help: 'The site name in the bottom left corner.' },
-  { id: 'footer.link', area: 'Bottom bar', kind: 'text', label: 'Links', help: 'The “Home”, “Products” and “Waiting List” links in the bottom bar.' },
+  { id: 'footer.link', area: 'Bottom bar', kind: 'text', label: 'Links', help: 'The “Home” and “Products” links in the bottom bar.' },
   { id: 'footer.copy', area: 'Bottom bar', kind: 'text', label: '“© 2026…” line', help: 'The small copyright line in the bottom right corner.' },
 ];
 
@@ -154,6 +153,16 @@ export interface PieceSettings {
   speed?: number; // ring: seconds per turn
   big?: boolean; // hexagon glow: big (1.1) or small (1.0)
 }
+
+/** The decorations as the theme editor lists them, and the versions they came from. */
+export const PIECES: { id: PieceId; name: string; help: string; from: string }[] = [
+  { id: 'grid', name: 'Background grid', help: 'Thin graph-paper lines behind the top of the homepage that fade away toward the edges.', from: '1.1, 1.2' },
+  { id: 'ring', name: 'Dotted spinning ring', help: 'A circle of little dots that slowly turns around the big hexagon.', from: '1.1' },
+  { id: 'hexGlow', name: 'Glow behind the hexagon', help: 'A soft, blurry patch of light glowing behind the big hexagon.', from: '1.0, 1.1, 1.2' },
+  { id: 'cornerGlows', name: 'Corner glows', help: 'Faint patches of colored light in the corners of the top of the homepage.', from: '1.0' },
+  { id: 'pulse', name: 'Pulsing buttons', help: 'The “Browse Products” and “Shop Now” buttons glow on and off to catch the eye.', from: '1.0' },
+  { id: 'zigzag', name: 'Zigzag review cards', help: 'Every other review card sits a bit higher, so the row looks like a zigzag instead of a straight line.', from: '1.1, 1.2' },
+];
 
 export const PIECE_IDS: PieceId[] = ['grid', 'ring', 'cornerGlows', 'hexGlow', 'pulse', 'zigzag'];
 

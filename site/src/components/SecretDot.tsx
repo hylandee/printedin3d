@@ -200,11 +200,12 @@ async function fetchCustomItemsFromDB(): Promise<CustomMenuItem[]> {
   } catch { return []; }
 }
 
-async function persistCustomItems(items: CustomMenuItem[]) {
+async function persistCustomItems(items: CustomMenuItem[]): Promise<boolean> {
   const supabase = createClient();
-  await supabase
+  const { error } = await supabase
     .from('product_states')
     .upsert({ id: 'custom_menu_items', values: [JSON.stringify(items)], updated_at: new Date().toISOString() });
+  return !error;
 }
 
 export async function initCustomItems() {
@@ -358,6 +359,13 @@ function WaitlistColorDisplay({ entry, size = 'sm' }: { entry: WaitlistEntry; si
   );
 }
 
+/** One change in the admin menu that can be taken back. */
+interface UndoStep {
+  label: string;
+  /** Takes the change back; false if it didn't save. */
+  run: () => Promise<boolean>;
+}
+
 export default function SecretDot() {
   const router = useRouter();
   const [showPrompt, setShowPrompt] = useState(false);
@@ -393,6 +401,24 @@ export default function SecretDot() {
   const secretThemeClass = `${adminCss ? `${ADMIN_CLASS} ` : ''}${
     designVersion === '1.0' ? 'secret-theme' : designVersion === '1.2' ? 'secret-theme home-dark home-glass' : 'secret-theme home-dark'}`;
 
+  // Undo: the changes made since the menu was opened, newest last. Closing the
+  // menu forgets them.
+  const [undoStack, setUndoStack] = useState<UndoStep[]>([]);
+  const [undoing, setUndoing] = useState(false);
+  const [undoNotice, setUndoNotice] = useState('');
+  const [actionError, setActionError] = useState('');
+  const addUndo = (step: UndoStep) => {
+    setActionError('');
+    setUndoNotice('');
+    setUndoStack((prev) => [...prev.slice(-19), step]);
+  };
+  const clearUndo = () => {
+    setUndoStack([]);
+    setUndoNotice('');
+    setActionError('');
+  };
+  const NOT_SAVED = 'That didn’t save. Check your internet and that you’re still signed in, then try again.';
+
   // Reviews removal state
   const [reviewList, setReviewList] = useState<UserReview[]>([]);
   const [reviewListLoading, setReviewListLoading] = useState(false);
@@ -420,8 +446,23 @@ export default function SecretDot() {
     else setReviewsToggleError('Could not save. Check you are signed in and try again.');
   };
   const handleRemoveReview = async (id: string) => {
+    const index = reviewList.findIndex((r) => r.id === id);
+    const review = reviewList[index];
+    if (!review) return;
     setReviewList((prev) => prev.filter((r) => r.id !== id));
-    await reviewService.remove(id);
+    if (!(await reviewService.remove(id))) {
+      setActionError(NOT_SAVED);
+      fetchReviewList();
+      return;
+    }
+    addUndo({
+      label: `Removed the review by ${review.name}`,
+      run: async () => {
+        const ok = await reviewService.restore(review, index);
+        await fetchReviewList();
+        return ok;
+      },
+    });
   };
 
   // Print suggestions state
@@ -442,8 +483,22 @@ export default function SecretDot() {
     if (!ok) setSuggestionList((prev) => prev.map((s) => (s.id === id ? { ...s, starred: !starred } : s)));
   };
   const handleDeleteSuggestion = async (id: string) => {
+    const suggestion = suggestionList.find((s) => s.id === id);
+    if (!suggestion) return;
     setSuggestionList((prev) => prev.filter((s) => s.id !== id));
-    await suggestionService.remove(id);
+    if (!(await suggestionService.remove(id))) {
+      setActionError(NOT_SAVED);
+      fetchSuggestions();
+      return;
+    }
+    addUndo({
+      label: `Deleted the suggestion “${suggestion.suggestion.length > 40 ? `${suggestion.suggestion.slice(0, 40)}…` : suggestion.suggestion}”`,
+      run: async () => {
+        const ok = await suggestionService.restore(suggestion);
+        await fetchSuggestions();
+        return ok;
+      },
+    });
   };
 
   // Ultra secret dot state
@@ -461,6 +516,8 @@ export default function SecretDot() {
 
   // Admin state
   const [customItems, setCustomItems] = useState<CustomMenuItem[]>([]);
+  const customItemsRef = useRef(customItems);
+  customItemsRef.current = customItems;
   const [adminAddName, setAdminAddName] = useState('');
   const [adminAddPrice, setAdminAddPrice] = useState('');
   const [adminAddWait, setAdminAddWait] = useState('');
@@ -652,6 +709,29 @@ export default function SecretDot() {
     setShowChoice(false);
     setMessage('');
     setInput('');
+    clearUndo();
+  };
+
+  const handleUndo = async () => {
+    const step = undoStack[undoStack.length - 1];
+    if (!step || undoing) return;
+    setUndoing(true);
+    setActionError('');
+    setUndoNotice('');
+    let ok = false;
+    try {
+      ok = await step.run();
+    } catch (e) {
+      console.error('Error undoing:', e);
+    }
+    setUndoing(false);
+    if (!ok) {
+      setActionError('Couldn’t undo that. Check your internet and that you’re still signed in, then try again.');
+      return;
+    }
+    setUndoStack((prev) => prev.filter((s) => s !== step));
+    setUndoNotice(`Undone: ${step.label}`);
+    refreshMenuCounts();
   };
 
 
@@ -755,19 +835,22 @@ export default function SecretDot() {
     const [moved] = reordered.splice(currentIdx, 1);
     reordered.splice(dropIdx, 0, moved);
     const baseTime = Math.min(...waitList.map((e) => new Date(e.joinedAt).getTime()));
-    const supabase = createClient();
     const updates = reordered
-      .map((e, i) => ({ e, time: new Date(baseTime + i * 1000).toISOString() }))
-      .filter(({ e, time }) => new Date(e.joinedAt).toISOString() !== time);
-    const results = await Promise.all(
-      updates.map(({ e, time }) =>
-        supabase.from('waiting_list').update({ joined_at: time }).eq('id', e.id),
-      ),
-    );
-    const failed = results.find((r: { error: { message: string } | null }) => r.error);
-    if (failed?.error) {
-      setMoveErrors((prev) => ({ ...prev, [entryId]: `Error: ${failed.error!.message}` }));
+      .map((e, i) => ({ id: e.id, joinedAt: new Date(baseTime + i * 1000).toISOString(), before: e.joinedAt }))
+      .filter((u) => new Date(u.before).toISOString() !== u.joinedAt);
+    const problem = await waitingListService.setJoinedTimes(updates);
+    if (problem) {
+      setMoveErrors((prev) => ({ ...prev, [entryId]: `Error: ${problem}` }));
     }
+    // Even after a problem, some rows may have moved
+    addUndo({
+      label: `Moved ${moved.name || 'a name'} from ${currentIdx + 1} to ${targetPos}`,
+      run: async () => {
+        const failed = await waitingListService.setJoinedTimes(updates.map((u) => ({ id: u.id, joinedAt: u.before })));
+        await fetchWaitList();
+        return !failed;
+      },
+    });
 
     setMoveTargetInputs((prev) => { let next = { ...prev }; delete next[entryId]; return next; });
     await fetchWaitList();
@@ -779,16 +862,40 @@ export default function SecretDot() {
   const handleToggleReady = async (entry: WaitlistEntry) => {
     const newReady = !entry.orderReady;
     setWaitList((prev) => prev.map((e) => e.id === entry.id ? { ...e, orderReady: newReady } : e));
-    await waitingListService.markReady(entry.id, newReady);
+    if (!(await waitingListService.markReady(entry.id, newReady))) {
+      setActionError(NOT_SAVED);
+      fetchWaitList();
+      return;
+    }
+    addUndo({
+      label: `Marked ${entry.name}’s order ${newReady ? 'ready' : 'not ready'}`,
+      run: async () => {
+        const ok = await waitingListService.markReady(entry.id, !newReady);
+        await fetchWaitList();
+        return ok;
+      },
+    });
   };
 
   // ── Remove names ────────────────────────────────────────────────────────────
 
   const handleRemoveConfirm = async () => {
     if (!removeSelectedEntry) return;
-    await waitingListService.remove(removeSelectedEntry.id);
+    const removed = await waitingListService.remove(removeSelectedEntry.id);
     setRemoveSelectedEntry(null);
     setRemoveConfirming(false);
+    if (removed) {
+      addUndo({
+        label: `Removed ${removeSelectedEntry.name} from the list`,
+        run: async () => {
+          const ok = await waitingListService.restore(removed);
+          await fetchWaitList();
+          return ok;
+        },
+      });
+    } else {
+      setActionError(NOT_SAVED);
+    }
     await fetchWaitList();
   };
 
@@ -936,10 +1043,32 @@ export default function SecretDot() {
   const handleAdminRemoveItem = async (id: string) => {
     const latest = await fetchCustomItemsFromDB();
     const base = latest.length >= customItems.length ? latest : customItems;
-    let updated = base.filter((item) => item.id !== id);
+    const index = base.findIndex((item) => item.id === id);
+    const item = base[index];
+    if (!item) return;
+    const updated = base.filter((it) => it.id !== id);
     setCustomItems(updated);
     broadcastCustomItems(updated);
-    await persistCustomItems(updated);
+    if (!(await persistCustomItems(updated))) {
+      setCustomItems(base);
+      broadcastCustomItems(base);
+      setActionError(NOT_SAVED);
+      return;
+    }
+    addUndo({
+      label: `Removed ${item.name} from the shop`,
+      run: async () => {
+        const now = await fetchCustomItemsFromDB();
+        // A failed read comes back empty; don't save that over the products
+        const current = now.length >= customItemsRef.current.length ? now : customItemsRef.current;
+        if (current.some((it) => it.id === id)) return true;
+        const restored = [...current.slice(0, index), item, ...current.slice(index)];
+        if (!(await persistCustomItems(restored))) return false;
+        setCustomItems(restored);
+        broadcastCustomItems(restored);
+        return true;
+      },
+    });
   };
 
   const moveAdminItem = async (fromId: string, toId: string) => {
@@ -1140,6 +1269,25 @@ export default function SecretDot() {
                             </>
                           )}
                         </nav>
+                      </div>
+                    )}
+                    {/* The theme editor has its own Undo */}
+                    {creatorView !== 'themes' && (undoStack.length > 0 || undoNotice || actionError) && (
+                      <div className="flex flex-col gap-2 p-2 bg-purple-50 border-b border-purple-100">
+                        {undoStack.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleUndo}
+                            disabled={undoing}
+                            className="w-full flex items-center gap-3 text-left bg-white border-2 border-purple-400 text-purple-800 rounded-lg px-3 py-2.5 hover:bg-purple-50 transition-colors disabled:opacity-60"
+                          >
+                            <span className="flex-shrink-0 text-base font-bold">{undoing ? 'Undoing…' : '↶ Undo'}</span>
+                            <span className="min-w-0 flex-1 text-xs text-gray-700 break-words">{undoStack[undoStack.length - 1].label}</span>
+                            {undoStack.length > 1 && <span className="flex-shrink-0 text-xs font-bold text-purple-700">{undoStack.length} left</span>}
+                          </button>
+                        )}
+                        {undoNotice && <p role="status" className="text-sm font-semibold text-green-700 break-words">✓ {undoNotice}</p>}
+                        {actionError && <p role="alert" className="bg-red-600 text-white rounded-lg px-3 py-2 text-sm font-semibold">{actionError}</p>}
                       </div>
                     )}
                     {creatorView === 'menu' && (
@@ -1899,7 +2047,7 @@ export default function SecretDot() {
             {accessGranted && (
               <button
                 type="button"
-                onClick={() => { adminSignOut(); setShowCreatorMenu(false); setMessage(''); }}
+                onClick={() => { adminSignOut(); setShowCreatorMenu(false); setMessage(''); clearUndo(); }}
                 className="text-xs text-gray-400 hover:text-gray-600 transition-colors text-center"
               >
                 Sign out

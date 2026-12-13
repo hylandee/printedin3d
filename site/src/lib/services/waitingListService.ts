@@ -19,6 +19,9 @@ export interface WaitlistEntry {
   favoritePicture?: boolean;
 }
 
+/** A deleted waiting_list row, untouched. */
+export type RemovedOrder = Record<string, unknown> & { id: string };
+
 export const AVATAR_PICTURES = [
   '/assets/images/image-1794616892277.png',
   '/assets/images/image-1794616922911.png',
@@ -430,33 +433,62 @@ export const waitingListService = {
     };
   },
 
-  async remove(id: string): Promise<boolean> {
+  /** Admin only. Returns the removed order exactly as it was saved, for
+   * restore(), or null when nothing was removed. */
+  async remove(id: string): Promise<RemovedOrder | null> {
     const supabase = createClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('waiting_list')
       .delete()
-      .eq('id', id);
+      .eq('id', id)
+      .select()
+      .maybeSingle();
 
     if (error) {
       console.error('Error removing from waiting list:', error.message);
-      return false;
+      return null;
     }
 
+    return data;
+  },
+
+  /** Admin only. Puts a removed order back, in the same place in line. */
+  async restore(order: RemovedOrder): Promise<boolean> {
+    const supabase = createClient();
+    const { error } = await supabase.from('waiting_list').upsert(order);
+    if (error) {
+      console.error('Error restoring order:', error.message);
+      return false;
+    }
     return true;
+  },
+
+  /** Admin only. Sets when each order joined, which decides the line's order. */
+  async setJoinedTimes(times: { id: string; joinedAt: string }[]): Promise<string | null> {
+    const supabase = createClient();
+    const results = await Promise.all(
+      times.map(({ id, joinedAt }) => supabase.from('waiting_list').update({ joined_at: joinedAt }).eq('id', id).select('id')),
+    );
+    const failed = results.find((r) => r.error);
+    if (failed?.error) return failed.error.message;
+    // Signed out: the database changes nothing, without an error
+    return times.length && results.every((r) => !r.data?.length) ? 'nothing was saved. Sign in again' : null;
   },
 
   async markReady(id: string, ready: boolean): Promise<boolean> {
     const supabase = createClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('waiting_list')
       .update({ order_ready: ready })
-      .eq('id', id);
+      .eq('id', id)
+      .select('id');
 
     if (error) {
       console.error('Error marking order ready:', error.message);
       return false;
     }
-    return true;
+    // Signed out: the database changes nothing, without an error
+    return !!data?.length;
   },
 
   async moveUp(id: string, currentJoinedAt: string, prevJoinedAt: string): Promise<boolean> {

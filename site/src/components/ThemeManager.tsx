@@ -28,10 +28,12 @@ import {
   PartStyle,
   PieceId,
   PieceSettings,
+  PIECES,
   resolvePieces,
 } from '@/lib/themeParts';
 import { PopupStep, previewPopup } from '@/lib/popupPreview';
 import FontPicker from '@/components/FontPicker';
+import { SearchTarget, searchSettings } from '@/lib/themeSearch';
 import { WORD_DEFS, WORD_MAX, WordDef } from '@/lib/themeWords';
 import { saveThemes, setThemePreview, useThemeState } from '@/lib/themeStore';
 
@@ -46,7 +48,7 @@ function cssColorToHex(c: string): string | null {
 }
 
 const POPUP_AREA = 'Ordering popup';
-const POPUP_STEPS: [PopupStep, string][] = [['detail', 'Product'], ['color', 'Colors'], ['confirm', 'Price'], ['waitlist', 'Name'], ['done', 'Finished']];
+const POPUP_STEPS: [PopupStep, string][] = [['detail', 'Product'], ['order', 'Order'], ['done', 'Finished']];
 
 /** How a part looks right now on the page, to show as its starting values. */
 interface PageLook {
@@ -160,6 +162,9 @@ export default function ThemeManager() {
   const [openSection, setOpenSection] = useState<string | null>(null);
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  const [search, setSearch] = useState('');
+  /** The setting picked from the search results, to scroll to and point out. */
+  const [found, setFound] = useState<{ key: string } | null>(null);
   const [openPiece, setOpenPiece] = useState<string | null>(null);
   const [openArea, setOpenArea] = useState<string | null>(PART_DEFS[0].area);
   const [saving, setSaving] = useState(false);
@@ -229,6 +234,19 @@ export default function ThemeManager() {
     // Once it's open, read the part's current look from it
     setTimeout(() => reread((n) => n + 1), 200);
   };
+
+  useEffect(() => {
+    if (!found) return;
+    const row = document.querySelector<HTMLElement>(`.secret-panel [data-setting="${found.key}"]`);
+    if (!row) return;
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    row.classList.add('pi3d-found');
+    const timer = setTimeout(() => row.classList.remove('pi3d-found'), 2500);
+    return () => {
+      clearTimeout(timer);
+      row.classList.remove('pi3d-found');
+    };
+  }, [found]);
 
   // Pick mode: click any marked part of the page to edit it.
   useEffect(() => {
@@ -331,6 +349,7 @@ export default function ThemeManager() {
 
   /** Hovering or focusing a control outlines what it changes on the page. */
   const hint = (key: TokenKey) => ({
+    'data-setting': key,
     onMouseEnter: () => { document.body.dataset.pi3dHint = key; },
     onMouseLeave: () => { delete document.body.dataset.pi3dHint; },
     onFocus: () => { document.body.dataset.pi3dHint = key; },
@@ -349,6 +368,8 @@ export default function ThemeManager() {
     setOpenSection(null);
     setSelectedPart(null);
     setPicking(false);
+    setSearch('');
+    setFound(null);
     setOpenPiece(null);
     setConfirmDelete(false);
     setConfirmDiscard(false);
@@ -443,6 +464,42 @@ export default function ThemeManager() {
       `Deleted v${editingVersion}.${wasStart ? ` The site opens on v${DEFAULT_VERSION} again.` : ''}`,
       wasStart ? DEFAULT_VERSION : start,
     );
+  };
+
+  /** Opens whatever was picked from the search results. */
+  const goTo = (target: SearchTarget) => {
+    setSearch('');
+    setPicking(false);
+    const openPart = (id: string) => {
+      setTab('parts');
+      setSelectedPart(id);
+      setOpenArea(PART_BY_ID.get(id)?.area ?? null);
+    };
+    if (target.kind === 'part') {
+      openPart(target.id);
+      setFound({ key: 'part' });
+    } else if (target.kind === 'word') {
+      const part = WORD_DEFS.find((d) => d.id === target.id)?.part;
+      if (part) openPart(part);
+      else {
+        setTab('parts');
+        setSelectedPart(null);
+        setOpenSection('Words');
+      }
+      setFound({ key: `word-${target.id}` });
+    } else if (target.kind === 'piece') {
+      setTab('pieces');
+      setOpenPiece(target.id);
+      setFound({ key: `piece-${target.id}` });
+    } else {
+      if (target.place === 'easy' || target.place === 'pieces') setTab(target.place);
+      else {
+        setTab('parts');
+        setSelectedPart(null);
+        setOpenSection(target.place);
+      }
+      setFound({ key: target.key });
+    }
   };
 
   // ── Controls (plain functions, not components, so pickers aren't rebuilt mid-drag) ──
@@ -599,7 +656,7 @@ export default function ThemeManager() {
     const long = def.default.length > 40;
     const cls = `${inputCls} ${changed ? 'border-purple-400' : ''}`;
     return (
-      <div key={def.id} className="flex flex-col gap-1 text-sm text-gray-800">
+      <div key={def.id} data-setting={`word-${def.id}`} className="flex flex-col gap-1 rounded-lg text-sm text-gray-800">
         <div className="flex items-center gap-2">
           <span className="flex-1 min-w-0 font-semibold">{def.label}</span>
           {changed && (
@@ -654,7 +711,7 @@ export default function ThemeManager() {
     const changed = Object.keys(p).length > 0;
 
     const header = (
-      <div className="flex items-center gap-2">
+      <div data-setting="part" className="flex items-center gap-2 rounded-lg">
         <button type="button" onClick={() => setSelectedPart(null)} className="flex-shrink-0 px-2 py-1.5 rounded-lg bg-gray-100 text-sm font-semibold text-gray-800">← Parts</button>
         <div className="flex-1 min-w-0">
           <p className="font-bold text-gray-800 truncate">{def.label}</p>
@@ -789,15 +846,6 @@ export default function ThemeManager() {
     );
   };
 
-  const PIECES: { id: PieceId; name: string; help: string; from: string }[] = [
-    { id: 'grid', name: 'Background grid', help: 'Thin graph-paper lines behind the top of the homepage that fade away toward the edges.', from: '1.1, 1.2' },
-    { id: 'ring', name: 'Dotted spinning ring', help: 'A circle of little dots that slowly turns around the big hexagon.', from: '1.1' },
-    { id: 'hexGlow', name: 'Glow behind the hexagon', help: 'A soft, blurry patch of light glowing behind the big hexagon.', from: '1.0, 1.1, 1.2' },
-    { id: 'cornerGlows', name: 'Corner glows', help: 'Faint patches of colored light in the corners of the top of the homepage.', from: '1.0' },
-    { id: 'pulse', name: 'Pulsing buttons', help: 'The “Browse Products” and “Shop Now” buttons glow on and off to catch the eye.', from: '1.0' },
-    { id: 'zigzag', name: 'Zigzag review cards', help: 'Every other review card sits a bit higher, so the row looks like a zigzag instead of a straight line.', from: '1.1, 1.2' },
-  ];
-
   const pieceSettings = (id: PieceId, piece: PieceSettings) => {
     const set = (patch: PieceSettings, key: string) => setPiece(id, patch, `${id}-${key}`);
     switch (id) {
@@ -859,7 +907,7 @@ export default function ThemeManager() {
           const changed = !!draft.tokens.pieces?.[id];
           const open = piece.on && openPiece === id;
           return (
-            <div key={id} className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+            <div key={id} data-setting={`piece-${id}`} className="rounded-xl border border-gray-200 bg-white overflow-hidden">
               <div className="flex items-center gap-3 px-3 py-2">
                 <input type="checkbox" aria-label={`${name} on or off`} checked={!!piece.on} onChange={(e) => { setPiece(id, { on: e.target.checked }, `${id}-on`); if (e.target.checked) setOpenPiece(id); }} className="accent-purple-600 h-5 w-5 flex-shrink-0" />
                 <button type="button" onClick={() => piece.on && setOpenPiece(open ? null : id)} className="flex-1 min-w-0 text-left">
@@ -958,6 +1006,8 @@ export default function ThemeManager() {
   }
 
   if (mode === 'edit' && draft && resolved) {
+    const results = searchSettings(search, draft.tokens.words);
+    const searching = !!search.trim();
     const toggleSection = (name: string) => setOpenSection(openSection === name ? null : name);
     const cornersValue = Math.round(Math.min(100, resolved.radius / 0.48));
     const glassValue = Math.round(Math.min(100, Math.max(0, (100 - resolved.surfaceOpacity) / 0.92)));
@@ -1011,6 +1061,38 @@ export default function ThemeManager() {
           </div>
         ))}
 
+        {/* Search */}
+        <div className="flex flex-col gap-1.5">
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && results[0]) goTo(results[0].target);
+              if (e.key === 'Escape') setSearch('');
+            }}
+            aria-label="Search settings"
+            placeholder="🔍 Find a setting, like “button” or “font”"
+            className={inputCls}
+          />
+          {searching && results.map((res) => (
+            <button
+              key={`${res.target.kind}-${'id' in res.target ? res.target.id : res.target.key}`}
+              type="button"
+              onClick={() => goTo(res.target)}
+              className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-left hover:border-purple-400 hover:bg-purple-50"
+            >
+              <span className="flex-1 min-w-0 text-sm font-semibold text-gray-800 break-words">{res.label}</span>
+              <span className="flex-shrink-0 text-xs text-gray-500">{res.where}</span>
+              <span aria-hidden="true" className="text-gray-400">›</span>
+            </button>
+          ))}
+          {searching && results.length === 0 && (
+            <p className="text-sm text-gray-600">Nothing matches “{search.trim()}”. Try a simpler word, like “color”, “title” or “corners”.</p>
+          )}
+        </div>
+
+        {!searching && <>
         {/* Tabs */}
         <div className="grid grid-cols-3 gap-1 rounded-lg bg-gray-100 p-1" role="tablist">
           {(['easy', 'parts', 'pieces'] as Tab[]).map((t) => (
@@ -1029,7 +1111,7 @@ export default function ThemeManager() {
 
         {tab === 'easy' && (
           <>
-            <div className="flex flex-col gap-2">
+            <div data-setting="presets" className="flex flex-col gap-2 rounded-lg">
               <p className="text-sm font-bold text-gray-800">Pick a look</p>
               <p className="text-xs text-gray-500 -mt-1">Tap one to change all the colors at once. Fonts and shapes stay the same.</p>
               <div className="grid grid-cols-2 gap-1.5">
@@ -1047,7 +1129,7 @@ export default function ThemeManager() {
               </div>
             </div>
 
-            <div className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-gray-50 p-3">
+            <div data-setting="oneColor" className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-gray-50 p-3">
               <p className="text-sm font-bold text-gray-800">Or make one from your favorite color</p>
               <div className="flex items-center gap-2">
                 <input type="color" value={oneColor} onChange={(e) => setOneColor(e.target.value.toUpperCase())} className="h-10 w-12 flex-shrink-0 cursor-pointer rounded-lg border border-gray-300 bg-white p-0.5" aria-label="Your color" />
@@ -1224,6 +1306,7 @@ export default function ThemeManager() {
         ))}
 
         {tab === 'pieces' && piecesTab()}
+        </>}
 
             {!draft.builtin && (
               <label className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800">

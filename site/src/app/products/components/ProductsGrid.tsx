@@ -9,7 +9,8 @@ import { waitingListService, AVATAR_PICTURES } from '@/lib/services/waitingListS
 import { favoriteCustomerService, applyDiscounts } from '@/lib/services/favoriteCustomerService';
 import { subscribeOutOfStock, getOutOfStock, OutOfStockState, subscribeRibbons, getRibbons, RibbonState, subscribeCustomItems, CustomMenuItem, initCustomItems, subscribeItemBadges, getItemBadges, ItemBadge } from '@/components/SecretDot';
 import { createClient, containsNaughtyWord } from '@/lib/supabase/client';
-import { COLOR_OPTIONS, storedHexes } from '@/lib/colors';
+import { COLOR_OPTIONS, ColorOption, storedHexes } from '@/lib/colors';
+import { rememberedName, rememberName } from '@/lib/rememberedName';
 import { useDialog } from '@/lib/useDialog';
 
 const BADGE_BLOCKED_PRODUCTS = ['Large Hexagon', 'Shifting Cube'];
@@ -213,19 +214,19 @@ const products: Product[] = [
   },
 ];
 
-type ModalStep = 'detail' | 'color' | 'color2' | 'multicolor' | 'confirm' | 'waitlist' | 'rejected';
+type ModalStep = 'detail' | 'order';
 
 export default function ProductsGrid() {
   const w = useWords();
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
   const [modalStep, setModalStep] = useState<ModalStep>('detail');
-  const [selectedColor, setSelectedColor] = useState<typeof COLOR_OPTIONS[0] | null>(null);
-  const [selectedColor2, setSelectedColor2] = useState<typeof COLOR_OPTIONS[0] | null>(null);
-  // For multicolor custom items: track which color option index we're on and all selections
-  const [multiColorStep, setMultiColorStep] = useState(0);
-  const [selectedMultiColors, setSelectedMultiColors] = useState<(typeof COLOR_OPTIONS[0] | null)[]>([]);
-  // The active custom item's multiColors list (if any)
-  const [activeMultiColors, setActiveMultiColors] = useState<{ label: string }[]>([]);
+  /** What each color is for, e.g. ["Cone 1", "Cone 2"]; most products have just one. */
+  const [colorParts, setColorParts] = useState<string[]>(['Color']);
+  /** True when the parts come from a product added in the admin menu. */
+  const [customParts, setCustomParts] = useState(false);
+  const [picks, setPicks] = useState<(ColorOption | null)[]>([null]);
+  /** Which part's colors are showing; -1 once they're all picked. */
+  const [openPart, setOpenPart] = useState(0);
   const [waitlistName, setWaitlistName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false); // blocks a second tap before React re-renders
@@ -400,15 +401,19 @@ export default function ProductsGrid() {
     };
   }, [isPreview]);
 
+  const startColors = (parts: string[], custom = false) => {
+    setColorParts(parts);
+    setCustomParts(custom);
+    setPicks(parts.map(() => null));
+    setOpenPart(0);
+  };
+
   const openProduct = (product: Product, isSeasonal?: boolean) => {
     setActiveProduct(product);
     setModalStep('detail');
-    setSelectedColor(null);
-    setSelectedColor2(null);
-    setMultiColorStep(0);
-    setSelectedMultiColors([]);
-    setActiveMultiColors([]);
-    setWaitlistName('');
+    startColors(product.name === 'Rock-in-the-box' ? ['Head Color', 'Box Color'] : ['Color']);
+    const lastName = rememberedName();
+    setWaitlistName(containsNaughtyWord(lastName) ? '' : lastName);
     setSubmitError('');
     setSubmitted(false);
     setIsSeasonalModal(!!isSeasonal);
@@ -435,20 +440,13 @@ export default function ProductsGrid() {
       ],
       image: item.image ?? undefined,
     });
-    if (colorChoices.length > 0) {
-      setActiveMultiColors(colorChoices);
-      setSelectedMultiColors(new Array(colorChoices.length).fill(null));
-    }
+    if (colorChoices.length > 0) startColors(colorChoices.map((c) => c.label), true);
   };
 
   const closeModal = () => {
     setActiveProduct(null);
     setModalStep('detail');
-    setSelectedColor(null);
-    setSelectedColor2(null);
-    setMultiColorStep(0);
-    setSelectedMultiColors([]);
-    setActiveMultiColors([]);
+    startColors(['Color']);
     setWaitlistName('');
     setSubmitError('');
     setSubmitted(false);
@@ -464,8 +462,9 @@ export default function ProductsGrid() {
     }
     openProduct(products[0]);
     setIsPreview(true);
-    if (step !== 'detail') setSelectedColor(COLOR_OPTIONS[1]);
-    setModalStep(step === 'done' ? 'waitlist' : step);
+    setWaitlistName('');
+    if (step !== 'detail') setPicks([COLOR_OPTIONS[1]]);
+    setModalStep(step === 'detail' ? 'detail' : 'order');
     setSubmitted(step === 'done');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), []);
@@ -473,43 +472,25 @@ export default function ProductsGrid() {
   /** Marks a theme-editable part; the seasonal popup keeps its own look. */
   const part = (id: string) => (isSeasonalModal ? undefined : id);
 
-  const isRockInBox = activeProduct?.name === 'Rock-in-the-box';
-
-  // Helper: does the active product have multicolor options?
-  const hasMultiColors = activeMultiColors.length > 0;
-
-  const totalPrice = (() => {
-    if (activeProduct?.priceNum == null) return null;
-    let base = activeProduct.priceNum;
-    if (hasMultiColors) {
-      // Sum upcharges from all selected multicolors
-      selectedMultiColors.forEach((c) => { if (c) base += c.upcharge; });
-    } else if (selectedColor) {
-      base += selectedColor.upcharge;
-      if (isRockInBox && selectedColor2) base += selectedColor2.upcharge;
-    }
-    return base;
-  })();
+  const colorExtra = picks.reduce((sum, c) => sum + (c?.upcharge ?? 0), 0);
+  const totalPrice = activeProduct?.priceNum == null ? null : activeProduct.priceNum + colorExtra;
+  const colorsDone = picks.every(Boolean);
 
   /** Every chosen color in words, e.g. "Gold" or "Cone 1: Gold / Cone 2: Glow". */
-  const colorSummary = hasMultiColors
-    ? selectedMultiColors.map((c, i) => `${activeMultiColors[i]?.label ?? `Color ${i + 1}`}: ${c?.name ?? '?'}`).join(' / ')
-    : [selectedColor?.name, isRockInBox ? selectedColor2?.name : undefined].filter(Boolean).join(' / ');
+  const colorSummary = picks.map((c, i) => (customParts ? `${colorParts[i]}: ${c?.name ?? '?'}` : c?.name)).filter(Boolean).join(' / ');
 
   const placeOrder = async () => {
-    let color1Name = selectedColor?.name ?? '';
-    let color1Hex = selectedColor?.hex ?? '';
+    let color1Name = picks[0]?.name ?? '';
+    let color1Hex = picks[0]?.hex ?? '';
     let color2Name: string | undefined;
     let color2Hex: string | undefined;
-    if (hasMultiColors) {
+    if (customParts) {
       // One "label: color" per part; parseMultiColorParts reads this back
-      color1Name = selectedMultiColors
-        .map((c, i) => `${activeMultiColors[i]?.label ?? `Color ${i + 1}`}: ${c?.name ?? '?'}`)
-        .join(', ');
-      color1Hex = storedHexes(selectedMultiColors.map((c) => c?.hex ?? '#cccccc'));
-    } else if (isRockInBox && selectedColor2) {
-      color2Name = selectedColor2.name;
-      color2Hex = selectedColor2.hex;
+      color1Name = picks.map((c, i) => `${colorParts[i]}: ${c?.name ?? '?'}`).join(', ');
+      color1Hex = storedHexes(picks.map((c) => c?.hex ?? '#cccccc'));
+    } else if (picks[1]) {
+      color2Name = picks[1].name;
+      color2Hex = picks[1].hex;
     }
     // Favorite customers (matched by the typed name) have their own uploaded image for every order
     const favorite = await favoriteCustomerService.findByName(waitlistName);
@@ -525,6 +506,7 @@ export default function ProductsGrid() {
     if (!entry) return false;
 
     setSubmitted(true);
+    rememberName(waitlistName.trim());
     const originalPrice = totalPrice ?? activeProduct?.priceNum ?? null;
     const hasHalfOff = !!entry.avatarPicture && !entry.favoritePicture;
     if (hasHalfOff) {
@@ -554,7 +536,7 @@ export default function ProductsGrid() {
   };
 
   const handleWaitlistSubmit = async () => {
-    if (submittingRef.current || !waitlistName.trim() || containsNaughtyWord(waitlistName)) return;
+    if (submittingRef.current || !colorsDone || !waitlistName.trim() || containsNaughtyWord(waitlistName)) return;
     if (isPreview) {
       setSubmitted(true);
       return;
@@ -587,11 +569,25 @@ export default function ProductsGrid() {
   const halfOffRef = useDialog(!!halfOffPic, closeHalfOff);
   const favoriteRef = useDialog(!!favoritePopup, () => setFavoritePopup(null));
 
-  // On phones the color list is longer than the screen: show the Next button
-  // once a color is picked.
-  const nextRef = useRef<HTMLButtonElement>(null);
-  const showNext = () => {
-    requestAnimationFrame(() => nextRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  // Start each screen of the popup at its top
+  useEffect(() => {
+    if (modalRef.current) modalRef.current.scrollTop = 0;
+  }, [modalStep, submitted, modalRef]);
+
+  // On phones the color list is longer than the screen: once every color is
+  // picked, bring the name and order button into view.
+  const finishRef = useRef<HTMLDivElement>(null);
+  const pickColor = (part: number, color: ColorOption) => {
+    const next = picks.map((c, i) => (i === part ? color : c));
+    setPicks(next);
+    const left = next.findIndex((c) => !c);
+    // With several parts, picked ones fold up to make room for the next
+    if (colorParts.length > 1) setOpenPart(left);
+    requestAnimationFrame(() => {
+      if (left === -1) finishRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      // The button that was just pressed may have folded away
+      if (document.activeElement === document.body) modalRef.current?.focus({ preventScroll: true });
+    });
   };
 
   return (
@@ -1185,14 +1181,7 @@ export default function ProductsGrid() {
                       <button
                         data-part={part('popup.button')}
                     className="btn-yellow text-base py-3"
-                        onClick={() => {
-                          if (hasMultiColors) {
-                            setMultiColorStep(0);
-                            setModalStep('multicolor');
-                          } else {
-                            setModalStep('color');
-                          }
-                        }}
+                        onClick={() => setModalStep('order')}
                       >
                         {w('popup.buy')}
                       </button>
@@ -1202,388 +1191,157 @@ export default function ProductsGrid() {
               </>
             )}
 
-            {/* ── STEP: MULTICOLOR SELECTION (one page per named color option) ── */}
-            {modalStep === 'multicolor' && activeMultiColors.length > 0 && (
-              <div className="p-8">
+            {/* ── STEP: ORDER (colors, name and price on one screen) ── */}
+            {modalStep === 'order' && !submitted && (
+              <div className="p-6 sm:p-8">
                 <button
+                  type="button"
                   data-part={part('popup.back')}
-                  className="text-xs font-semibold text-hex-muted hover:text-hex-dark mb-6 flex items-center gap-1"
-                  onClick={() => {
-                    if (multiColorStep === 0) {
-                      setModalStep('detail');
-                    } else {
-                      setMultiColorStep((s) => s - 1);
-                    }
-                  }}
-                >
-                  {w('popup.back')}
-                </button>
-                <div className="flex items-center gap-2 mb-1">
-                  <h2 data-part={part('popup.title')} className="font-display text-2xl font-bold text-hex-dark">
-                    Choose {activeMultiColors[multiColorStep]?.label}
-                  </h2>
-                </div>
-                <p data-part={part('popup.text')} className="text-sm text-hex-muted mb-1">
-                  Step {multiColorStep + 1} of {activeMultiColors.length}
-                </p>
-                <p data-part={part('popup.text')} className="text-sm text-hex-muted mb-6">
-                  {w('popup.colorNote')}
-                </p>
-
-                <div className="grid grid-cols-2 gap-3 mb-8">
-                  {COLOR_OPTIONS.map((color) => {
-                    const isColorOOS = outOfStock.colors.includes(color.name);
-                    const currentSelection = selectedMultiColors[multiColorStep];
-                    return (
-                      <button
-                        key={color.name}
-                        onClick={() => {
-                          const updated = [...selectedMultiColors];
-                          updated[multiColorStep] = color;
-                          setSelectedMultiColors(updated);
-                          showNext();
-                        }}
-                        aria-pressed={currentSelection?.name === color.name}
-                        disabled={isColorOOS}
-                        data-part={part('popup.choice')}
-                      className={`flex items-center gap-3 p-3 rounded-2xl border-2 transition-all text-left ${
-                          isColorOOS
-                            ? 'border-gray-200 bg-gray-100 opacity-60 cursor-not-allowed'
-                            : currentSelection?.name === color.name
-                            ? 'pi3d-chosen border-hex-dark bg-hex-dark/5' : 'border-transparent bg-gray-50 hover:border-gray-200'
-                        }`}
-                      >
-                        <span
-                          className="color-swatch w-7 h-7 rounded-full flex-shrink-0 border-2 border-white shadow"
-                          style={{ background: color.hex }}
-                        />
-                        <span data-part={part('popup.choiceName')} className={`text-sm font-semibold ${isColorOOS ? 'text-red-400' : 'text-hex-dark'}`}>
-                          {color.name}
-                          {isColorOOS && <span className="block text-[10px] font-bold text-red-500">Out of Stock</span>}
-                        </span>
-                        {!isColorOOS && color.upcharge > 0 && (
-                          <span data-part={part('popup.extra')} className="ml-auto text-xs font-bold text-hex-purple">+${color.upcharge}</span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <button
-                  data-part={part('popup.button')}
-                    className="btn-yellow w-full text-base py-3 disabled:opacity-40 disabled:cursor-not-allowed"
-                  ref={nextRef}
-                  disabled={!selectedMultiColors[multiColorStep]}
-                  onClick={() => {
-                    if (!selectedMultiColors[multiColorStep]) return;
-                    if (multiColorStep < activeMultiColors.length - 1) {
-                      setMultiColorStep((s) => s + 1);
-                    } else {
-                      setModalStep('confirm');
-                    }
-                  }}
-                >
-                  {w('popup.next')}
-                </button>
-              </div>
-            )}
-
-            {/* ── STEP: COLOR SELECTION ── */}
-            {modalStep === 'color' && (
-              <div className="p-8">
-                <button
-                  data-part={part('popup.back')}
-                  className="text-xs font-semibold text-hex-muted hover:text-hex-dark mb-6 flex items-center gap-1"
+                  className="text-xs font-semibold text-hex-muted hover:text-hex-dark mb-4 py-1 flex items-center gap-1"
                   onClick={() => setModalStep('detail')}
                 >
                   {w('popup.back')}
                 </button>
-                <h2 data-part={part('popup.title')} className="font-display text-2xl font-bold text-hex-dark mb-1">
-                  {isRockInBox ? 'Choose Head Color' : w('popup.colorTitle')}
+                <h2 data-part={part('popup.title')} className="font-display text-2xl font-bold text-hex-dark mb-1 pr-8">
+                  {w('popup.colorTitle')}
                 </h2>
-                <p data-part={part('popup.text')} className="text-sm text-hex-muted mb-6">
+                <p data-part={part('popup.text')} className="text-sm text-hex-muted mb-5">
                   {w('popup.colorNote')}
                 </p>
 
-                <div className="grid grid-cols-2 gap-3 mb-8">
-                  {COLOR_OPTIONS.map((color) => {
-                    const isColorOOS = outOfStock.colors.includes(color.name);
-                    return (
-                    <button
-                      key={color.name}
-                      onClick={() => { setSelectedColor(color); showNext(); }}
-                      aria-pressed={selectedColor?.name === color.name}
-                      disabled={isColorOOS}
-                      data-part={part('popup.choice')}
-                      className={`flex items-center gap-3 p-3 rounded-2xl border-2 transition-all text-left ${
-                        isColorOOS
-                          ? 'border-gray-200 bg-gray-100 opacity-60 cursor-not-allowed'
-                          : selectedColor?.name === color.name
-                          ? 'pi3d-chosen border-hex-dark bg-hex-dark/5' : 'border-transparent bg-gray-50 hover:border-gray-200'
-                      }`}
-                    >
-                      <span
-                        className="color-swatch w-7 h-7 rounded-full flex-shrink-0 border-2 border-white shadow"
-                        style={{ background: color.hex }}
-                      />
-                      <span data-part={part('popup.choiceName')} className={`text-sm font-semibold ${isColorOOS ? 'text-red-400' : 'text-hex-dark'}`}>
-                        {color.name}
-                        {isColorOOS && <span className="block text-[10px] font-bold text-red-500">Out of Stock</span>}
-                      </span>
-                      {!isColorOOS && color.upcharge > 0 && (
-                        <span data-part={part('popup.extra')} className="ml-auto text-xs font-bold text-hex-purple">+${color.upcharge}</span>
-                      )}
-                    </button>
-                    );
-                  })}
-                </div>
-
-                <button
-                  data-part={part('popup.button')}
-                    className="btn-yellow w-full text-base py-3 disabled:opacity-40 disabled:cursor-not-allowed"
-                  ref={nextRef}
-                  disabled={!selectedColor}
-                  onClick={() => { if (selectedColor) setModalStep(isRockInBox ? 'color2' : 'confirm'); }}
-                >
-                  {w('popup.next')}
-                </button>
-              </div>
-            )}
-
-            {/* ── STEP: COLOR SELECTION 2 (Rock-in-the-box box color) ── */}
-            {modalStep === 'color2' && (
-              <div className="p-8">
-                <button
-                  data-part={part('popup.back')}
-                  className="text-xs font-semibold text-hex-muted hover:text-hex-dark mb-6 flex items-center gap-1"
-                  onClick={() => setModalStep('color')}
-                >
-                  {w('popup.back')}
-                </button>
-                <h2 data-part={part('popup.title')} className="font-display text-2xl font-bold text-hex-dark mb-1">
-                  Choose Box Color
-                </h2>
-                <p data-part={part('popup.text')} className="text-sm text-hex-muted mb-6">
-                  {w('popup.colorNote')}
-                </p>
-
-                <div className="grid grid-cols-2 gap-3 mb-8">
-                  {COLOR_OPTIONS.map((color) => {
-                    const isColorOOS = outOfStock.colors.includes(color.name);
-                    return (
-                    <button
-                      key={color.name}
-                      onClick={() => { setSelectedColor2(color); showNext(); }}
-                      aria-pressed={selectedColor2?.name === color.name}
-                      disabled={isColorOOS}
-                      data-part={part('popup.choice')}
-                      className={`flex items-center gap-3 p-3 rounded-2xl border-2 transition-all text-left ${
-                        isColorOOS
-                          ? 'border-gray-200 bg-gray-100 opacity-60 cursor-not-allowed'
-                          : selectedColor2?.name === color.name
-                          ? 'pi3d-chosen border-hex-dark bg-hex-dark/5' : 'border-transparent bg-gray-50 hover:border-gray-200'
-                      }`}
-                    >
-                      <span
-                        className="color-swatch w-7 h-7 rounded-full flex-shrink-0 border-2 border-white shadow"
-                        style={{ background: color.hex }}
-                      />
-                      <span data-part={part('popup.choiceName')} className={`text-sm font-semibold ${isColorOOS ? 'text-red-400' : 'text-hex-dark'}`}>
-                        {color.name}
-                        {isColorOOS && <span className="block text-[10px] font-bold text-red-500">Out of Stock</span>}
-                      </span>
-                      {!isColorOOS && color.upcharge > 0 && (
-                        <span data-part={part('popup.extra')} className="ml-auto text-xs font-bold text-hex-purple">+${color.upcharge}</span>
-                      )}
-                    </button>
-                    );
-                  })}
-                </div>
-
-                <button
-                  data-part={part('popup.button')}
-                    className="btn-yellow w-full text-base py-3 disabled:opacity-40 disabled:cursor-not-allowed"
-                  ref={nextRef}
-                  disabled={!selectedColor2}
-                  onClick={() => { if (selectedColor2) setModalStep('confirm'); }}
-                >
-                  {w('popup.next')}
-                </button>
-              </div>
-            )}
-
-            {/* ── STEP: CONFIRM PRICE ── */}
-            {modalStep === 'confirm' && (hasMultiColors ? selectedMultiColors.every(Boolean) : !!selectedColor) && (
-              <div className="p-8 text-center">
-                <button
-                  data-part={part('popup.back')}
-                  className="text-xs font-semibold text-hex-muted hover:text-hex-dark mb-6 flex items-center gap-1"
-                  onClick={() => setModalStep(hasMultiColors ? 'multicolor' : isRockInBox ? 'color2' : 'color')}
-                >
-                  {w('popup.back')}
-                </button>
-                <div className="color-swatch w-16 h-16 rounded-full mx-auto mb-6 flex items-center justify-center overflow-hidden relative"
-                  style={
-                    hasMultiColors
-                      ? { background: selectedMultiColors[0]?.hex ?? '#ccc' }
-                      : isRockInBox && selectedColor2
-                      ? {}
-                      : { background: selectedColor?.hex ?? '#ccc' }
-                  }>
-                  {!hasMultiColors && isRockInBox && selectedColor2 ? (
-                    <>
-                      <div className="color-swatch absolute inset-0 w-1/2 left-0" style={{ background: selectedColor?.hex }} />
-                      <div className="color-swatch absolute inset-0 w-1/2 right-0 left-auto" style={{ background: selectedColor2.hex }} />
-                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                        <div className="w-px h-full bg-white/70" />
-                      </div>
-                      <span className="text-2xl relative z-10">💰</span>
-                    </>
-                  ) : (
-                    <span className="text-2xl">💰</span>
-                  )}
-                </div>
-                <h2 data-part={part('popup.title')} className="font-display text-2xl font-bold text-hex-dark mb-3">
-                  {w('popup.priceTitle')}
-                </h2>
-                <p data-part={part('popup.text')} className="text-hex-muted text-sm mb-2">
-                  {activeProduct?.name} — {colorSummary}
-                </p>
-                <div className="my-6">
-                  <span data-part={part('popup.price')} className="price-badge text-3xl">
-                    ${totalPrice}
-                  </span>
-                  {(() => {
-                    if (hasMultiColors) {
-                      const upchargeTotal = selectedMultiColors.reduce((sum, c) => sum + (c?.upcharge ?? 0), 0);
-                      if (upchargeTotal > 0) {
-                        return (
-                          <p data-part={part('popup.text')} className="text-xs text-hex-muted mt-2">
-                            Base ${activeProduct?.priceNum} + ${upchargeTotal} color upcharge
-                          </p>
-                        );
-                      }
-                      return null;
-                    }
-                    if (selectedColor && (selectedColor.upcharge > 0 || (isRockInBox && selectedColor2 && selectedColor2.upcharge > 0))) {
+                <div className="flex flex-col gap-3 mb-6">
+                  {colorParts.map((label, i) => {
+                    const picked = picks[i];
+                    const several = colorParts.length > 1;
+                    if (several && openPart !== i) {
                       return (
-                        <p data-part={part('popup.text')} className="text-xs text-hex-muted mt-2">
-                          Base ${activeProduct?.priceNum}{selectedColor.upcharge > 0 ? ` + $${selectedColor.upcharge} head color` : ''}{isRockInBox && selectedColor2 && selectedColor2.upcharge > 0 ? ` + $${selectedColor2.upcharge} box color` : ''}
-                        </p>
+                        <button
+                          key={i}
+                          type="button"
+                          data-part={part('popup.choice')}
+                          className="flex items-center gap-3 p-3 rounded-2xl border-2 border-transparent bg-gray-50 hover:border-gray-200 transition-all text-left"
+                          onClick={() => setOpenPart(i)}
+                        >
+                          {picked && <span className="color-swatch w-7 h-7 rounded-full flex-shrink-0 border-2 border-white shadow" style={{ background: picked.hex }} />}
+                          <span data-part={part('popup.choiceName')} className="flex-1 min-w-0 text-sm font-semibold text-hex-dark">
+                            {label}{picked ? `: ${picked.name}` : ''}
+                          </span>
+                          <span data-part={part('popup.extra')} className="text-xs font-bold text-hex-purple">{picked ? 'Change' : 'Choose'}</span>
+                        </button>
                       );
                     }
-                    return null;
-                  })()}
+                    return (
+                      <div key={i} role="group" aria-label={label}>
+                        {several && (
+                          <p data-part={part('popup.choiceName')} className="text-sm font-semibold text-hex-dark mb-2">{label}</p>
+                        )}
+                        <div className="grid grid-cols-2 gap-2 sm:gap-3">
+                          {COLOR_OPTIONS.map((color) => {
+                            const isColorOOS = outOfStock.colors.includes(color.name);
+                            return (
+                              <button
+                                key={color.name}
+                                type="button"
+                                onClick={() => pickColor(i, color)}
+                                aria-pressed={picked?.name === color.name}
+                                disabled={isColorOOS}
+                                data-part={part('popup.choice')}
+                                className={`flex items-center gap-2 sm:gap-3 p-2.5 sm:p-3 rounded-2xl border-2 transition-all text-left ${
+                                  isColorOOS
+                                    ? 'border-gray-200 bg-gray-100 opacity-60 cursor-not-allowed'
+                                    : picked?.name === color.name
+                                    ? 'pi3d-chosen border-hex-dark bg-hex-dark/5' : 'border-transparent bg-gray-50 hover:border-gray-200'
+                                }`}
+                              >
+                                <span
+                                  className="color-swatch w-7 h-7 rounded-full flex-shrink-0 border-2 border-white shadow"
+                                  style={{ background: color.hex }}
+                                />
+                                <span data-part={part('popup.choiceName')} className={`text-sm font-semibold ${isColorOOS ? 'text-red-400' : 'text-hex-dark'}`}>
+                                  {color.name}
+                                  {isColorOOS && <span className="block text-[10px] font-bold text-red-500">Out of Stock</span>}
+                                </span>
+                                {!isColorOOS && color.upcharge > 0 && (
+                                  <span data-part={part('popup.extra')} className="ml-auto text-xs font-bold text-hex-purple">+${color.upcharge}</span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-                <div className="flex gap-3">
+
+                <div ref={finishRef}>
+                  <label htmlFor="order-name" data-part={part('popup.text')} className="block text-sm text-hex-muted mb-2">
+                    {w('popup.nameNote')}
+                  </label>
+                  <input
+                    id="order-name"
+                    type="text"
+                    placeholder="Your name"
+                    autoComplete="name"
+                    maxLength={60}
+                    value={waitlistName}
+                    onChange={(e) => setWaitlistName(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') handleWaitlistSubmit(); }}
+                    data-part={part('popup.field')}
+                    className="w-full border-2 border-gray-200 rounded-2xl px-4 py-3 text-base font-semibold text-hex-dark focus:outline-none focus:border-hex-dark mb-4"
+                  />
+                  {containsNaughtyWord(waitlistName) && (
+                    <p className="text-red-600 font-black text-3xl uppercase tracking-widest mb-4 text-center">
+                      POTTY MOUTH
+                    </p>
+                  )}
+                  <div className="flex items-center gap-3 mb-4">
+                    <span data-part={part('popup.price')} className="price-badge text-xl flex-shrink-0">
+                      ${totalPrice}
+                    </span>
+                    <p data-part={part('popup.text')} aria-live="polite" className="text-sm text-hex-muted min-w-0">
+                      {activeProduct.name}{colorsDone ? ` in ${colorSummary}` : ''}
+                      {colorExtra > 0 && <span className="block text-xs">${activeProduct.priceNum} + ${colorExtra} for special colors</span>}
+                    </p>
+                  </div>
+                  {submitError && (
+                    <p role="alert" className="text-red-600 text-sm font-semibold mb-4">{submitError}</p>
+                  )}
                   <button
-                    data-part={part('popup.no')}
-                    className="btn-ghost flex-1 text-base py-3"
-                    onClick={() => setModalStep('rejected')}
-                  >
-                    {w('popup.no')}
-                  </button>
-                  <button
+                    type="button"
                     data-part={part('popup.button')}
-                    className="btn-yellow flex-1 text-base py-3"
-                    onClick={() => setModalStep('waitlist')}
+                    className="btn-yellow w-full text-base py-3 disabled:opacity-40 disabled:cursor-not-allowed"
+                    disabled={submitting || !colorsDone || !waitlistName.trim() || containsNaughtyWord(waitlistName)}
+                    onClick={handleWaitlistSubmit}
                   >
-                    {w('popup.yes')}
+                    {submitting ? 'Adding you…' : w('popup.add')}
                   </button>
+                  {(!colorsDone || !waitlistName.trim()) && (
+                    <p data-part={part('popup.text')} className="text-xs text-hex-muted text-center mt-2">
+                      {!colorsDone ? 'Pick a color to order.' : 'Type your name to order.'}
+                    </p>
+                  )}
                 </div>
               </div>
             )}
 
-            {/* ── STEP: WAITLIST ── */}
-            {modalStep === 'waitlist' && (
+            {/* ── STEP: DONE ── */}
+            {modalStep === 'order' && submitted && (
               <div className="p-8 text-center">
-                {submitted ? (
-                  <>
-                    <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-4">
-                      <svg className="w-8 h-8 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-                      </svg>
-                    </div>
-                    <h2 data-part={part('popup.title')} className="font-display text-2xl font-bold text-hex-dark mb-2">
-                      {w('popup.doneTitle')}
-                    </h2>
-                    <p data-part={part('popup.text')} className="text-hex-muted text-sm mb-6">
-                      We&apos;ll start printing your <strong>{activeProduct?.name}</strong> in <strong>{colorSummary}</strong> when it&apos;s your turn.
-                    </p>
-                    <button data-part={part('popup.button')}
-                    className="btn-yellow px-8 py-3" onClick={closeModal}>
-                      {w('popup.doneButton')}
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      data-part={part('popup.back')}
-                      className="text-xs font-semibold text-hex-muted hover:text-hex-dark mb-6 flex items-center gap-1"
-                      onClick={() => setModalStep('confirm')}
-                    >
-                      {w('popup.back')}
-                    </button>
-                    <div className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center mx-auto mb-4 text-3xl">
-                      📋
-                    </div>
-                    <h2 data-part={part('popup.title')} className="font-display text-2xl font-bold text-hex-dark mb-2">
-                      {w('popup.nameTitle')}
-                    </h2>
-                    <p data-part={part('popup.text')} className="text-hex-muted text-sm mb-6">
-                      {w('popup.nameNote')}
-                    </p>
-                    <input
-                      type="text"
-                      placeholder="Your name"
-                      aria-label="Your name"
-                      autoComplete="name"
-                      maxLength={60}
-                      autoFocus={!isPreview}
-                      value={waitlistName}
-                      onChange={(e) => setWaitlistName(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter') handleWaitlistSubmit(); }}
-                      data-part={part('popup.field')}
-                      className="w-full border-2 border-gray-200 rounded-2xl px-4 py-3 text-sm font-semibold text-hex-dark focus:outline-none focus:border-hex-dark mb-4"
-                    />
-                    {containsNaughtyWord(waitlistName) && (
-                      <p className="text-red-600 font-black text-3xl uppercase tracking-widest mb-4">
-                        POTTY MOUTH
-                      </p>
-                    )}
-                    {submitError && (
-                      <p role="alert" className="text-red-600 text-sm font-semibold mb-4">{submitError}</p>
-                    )}
-                    <button
-                      data-part={part('popup.button')}
-                    className="btn-yellow w-full text-base py-3 disabled:opacity-40 disabled:cursor-not-allowed"
-                      disabled={submitting || !waitlistName.trim() || containsNaughtyWord(waitlistName)}
-                      onClick={handleWaitlistSubmit}
-                    >
-                      {submitting ? 'Adding you…' : w('popup.add')}
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-
-            {/* ── STEP: REJECTED ── */}
-            {modalStep === 'rejected' && (
-              <div className="p-8 text-center">
-                <button
-                  data-part={part('popup.back')}
-                  className="text-xs font-semibold text-hex-muted hover:text-hex-dark mb-6 flex items-center gap-1"
-                  onClick={() => setModalStep('confirm')}
-                >
-                  {w('popup.back')}
-                </button>
-                <h2 data-part={part('popup.title')} className="font-display text-3xl font-bold text-hex-dark mb-3">
-                  {w('popup.noTitle')}
+                <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-4">
+                  <svg className="w-8 h-8 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+                  </svg>
+                </div>
+                <h2 data-part={part('popup.title')} className="font-display text-2xl font-bold text-hex-dark mb-2">
+                  {w('popup.doneTitle')}
                 </h2>
-                <Link href="/homepage" data-part={part('popup.button')}
-                    className="btn-yellow inline-block px-8 py-3 text-base">
-                  {w('popup.noButton')}
-                </Link>
+                <p data-part={part('popup.text')} className="text-hex-muted text-sm mb-6">
+                  We&apos;ll start printing your <strong>{activeProduct?.name}</strong> in <strong>{colorSummary}</strong> when it&apos;s your turn.
+                </p>
+                <button data-part={part('popup.button')}
+                className="btn-yellow px-8 py-3" onClick={closeModal}>
+                  {w('popup.doneButton')}
+                </button>
               </div>
             )}
           </div>

@@ -130,4 +130,11 @@ export const reviewService = {
     const current = await reviewService.getAll();
     return reviewService.save(current.filter((r) => r.id !== id));
   },
+
+  /** Admin only. Puts a removed review back where it was. */
+  async restore(review: UserReview, index: number): Promise<boolean> {
+    const current = await reviewService.getAll();
+    if (current.some((r) => r.id === review.id)) return true;
+    return reviewService.save([...current.slice(0, index), review, ...current.slice(index)]);
+  },
 };

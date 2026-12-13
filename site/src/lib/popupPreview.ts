@@ -1,7 +1,7 @@
 // Lets the theme editor open the ordering popup on the products page at a
 // chosen step, so it can be styled. Orders can't be placed from a preview.
 
-export type PopupStep = 'detail' | 'color' | 'confirm' | 'waitlist' | 'done';
+export type PopupStep = 'detail' | 'order' | 'done';
 
 let wanted: PopupStep | null = null;
 const listeners = new Set<(step: PopupStep | null) => void>();

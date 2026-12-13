@@ -2468,6 +2468,12 @@ body.pi3d-peek .secret-panel.secret-panel.secret-panel.secret-panel {
   animation: pi3dPulse 2.5s ease-in-out infinite !important;
 }
 
+/* Theme editor search: points out the setting that was picked */
+.pi3d-found {
+  outline: 3px solid #EC4899;
+  outline-offset: 4px;
+}
+
 /* Theme editor pick mode: click a part of the page to edit it */
 body.pi3d-picking [data-part] {
   outline: 1px dashed rgba(255, 43, 214, 0.55) !important;

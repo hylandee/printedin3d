@@ -34,13 +34,6 @@ export default function Footer() {
           >
             {w('nav.products')}
           </Link>
-          <Link
-            href="/homepage#waitlist"
-            data-part="footer.link"
-            className="text-sm font-medium text-hex-muted hover:text-hex-dark transition-colors"
-          >
-            {w('footer.waitlist')}
-          </Link>
         </nav>
 
         {/* Copyright */}

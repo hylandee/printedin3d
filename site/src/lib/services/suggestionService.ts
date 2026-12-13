@@ -67,10 +67,25 @@ export const suggestionService = {
   async remove(id: string): Promise<boolean> {
     try {
       const supabase = createClient();
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('print_suggestions')
         .delete()
-        .eq('id', id);
+        .eq('id', id)
+        .select('id');
+      // Signed out: the database removes nothing, without an error
+      return !error && !!data?.length;
+    } catch {
+      return false;
+    }
+  },
+
+  /** Admin only. Puts a removed suggestion back as it was. */
+  async restore(s: PrintSuggestion): Promise<boolean> {
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from('print_suggestions')
+        .upsert({ id: s.id, suggestion: s.suggestion, starred: s.starred, created_at: s.createdAt });
       return !error;
     } catch {
       return false;
