@@ -6,6 +6,8 @@ import {
   BUILTIN_THEMES,
   DEFAULT_VERSION,
   ThemeRecord,
+  VERSION_PATTERN,
+  mergeDeleted,
   mergeThemes,
   startVersion,
   toStored,
@@ -31,9 +33,18 @@ interface ThemeState {
   start: string;
   /** Theme being edited in the admin menu; shown instead of the selected one. */
   preview: ThemeRecord | null;
+  /** Deleted themes, still opened by app icons made from them. */
+  deleted: ThemeRecord[];
+  /** The theme of the app icon this visit started from (see APP_THEME_PARAM). */
+  appTheme: string;
 }
 
-const INITIAL: ThemeState = { themes: BUILTIN_THEMES, selected: '', start: DEFAULT_VERSION, preview: null };
+/** Added to the address so an app icon added to a phone's home screen opens
+ * the theme it was made from, even after that theme is hidden or deleted. */
+export const APP_THEME_PARAM = 'theme';
+const APP_THEME_KEY = 'pi3d-app-theme';
+
+const INITIAL: ThemeState = { themes: BUILTIN_THEMES, selected: '', start: DEFAULT_VERSION, preview: null, deleted: [], appTheme: '' };
 let state: ThemeState = INITIAL;
 const listeners = new Set<() => void>();
 
@@ -51,10 +62,27 @@ function readSelected(): string {
   return '';
 }
 
-/** The theme to show: the admin's preview, else the visitor's choice if it
- * exists and isn't hidden, else the one the site opens on. */
+/** Read once per visit: opening the app icon starts a new visit. */
+function readAppTheme(): string {
+  try {
+    const fromAddress = new URLSearchParams(window.location.search).get(APP_THEME_PARAM) ?? '';
+    if (VERSION_PATTERN.test(fromAddress)) {
+      sessionStorage.setItem(APP_THEME_KEY, fromAddress);
+      return fromAddress;
+    }
+    return sessionStorage.getItem(APP_THEME_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/** The theme to show: the admin's preview, else the app icon's theme (hidden
+ * or deleted ones too), else the visitor's choice if it exists and isn't
+ * hidden, else the one the site opens on. */
 export function activeTheme(s: ThemeState): ThemeRecord {
   if (s.preview) return s.preview;
+  const fromIcon = s.appTheme && (s.themes.find((t) => t.version === s.appTheme) ?? s.deleted.find((t) => t.version === s.appTheme));
+  if (fromIcon) return fromIcon;
   const visible = (version: string) => s.themes.find((t) => t.version === version && !t.hidden);
   return visible(s.selected) ?? visible(s.start) ?? visible(DEFAULT_VERSION) ?? BUILTIN_THEMES[3];
 }
@@ -76,7 +104,8 @@ function revealPage() {
 
 function applyStored(stored: unknown) {
   const themes = mergeThemes(stored);
-  setState({ themes, start: startVersion(stored, themes) });
+  const deleted = mergeDeleted(stored).filter((d) => !themes.some((t) => t.version === d.version));
+  setState({ themes, start: startVersion(stored, themes), deleted });
 }
 
 async function fetchThemes() {
@@ -103,7 +132,7 @@ let started = false;
 export function initThemeStore() {
   if (started || typeof window === 'undefined') return;
   started = true;
-  setState({ selected: readSelected() });
+  setState({ selected: readSelected(), appTheme: readAppTheme() });
   let known = false;
   try {
     const cached = localStorage.getItem(CACHE_KEY);
@@ -119,9 +148,11 @@ export function initThemeStore() {
 }
 
 export function setSelectedVersion(version: string) {
-  setState({ selected: version });
+  // Picking a version replaces the app icon's theme for the rest of the visit
+  setState({ selected: version, appTheme: '' });
   try {
     localStorage.setItem(SELECTED_KEY, version);
+    sessionStorage.removeItem(APP_THEME_KEY);
   } catch {}
   rememberBase();
   window.dispatchEvent(new Event(VERSION_CHANGED_EVENT));
@@ -133,8 +164,9 @@ export function setThemePreview(theme: ThemeRecord | null) {
 
 /** Saves the themes and which one the site opens on. Admin only (enforced by
  * RLS on product_states). Returns an error message, or null. */
-export async function saveThemes(themes: ThemeRecord[], start: string): Promise<string | null> {
-  const stored = { ...toStored(themes), start };
+export async function saveThemes(themes: ThemeRecord[], start: string, deleted = state.deleted): Promise<string | null> {
+  const kept = deleted.filter((d) => !themes.some((t) => t.version === d.version));
+  const stored = { ...toStored(themes), start, deleted: toStored(kept).themes };
   try {
     const supabase = createClient();
     const { error } = await supabase.from('product_states').upsert({

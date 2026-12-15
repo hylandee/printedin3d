@@ -7,7 +7,7 @@ import { WORD_DEFS } from '@/lib/themeWords';
 export type SearchTarget =
   | { kind: 'part'; id: string }
   | { kind: 'piece'; id: PieceId }
-  | { kind: 'setting'; key: string; place: 'easy' | 'pieces' | 'Colors' | 'Fonts' | 'Effects' | 'Shape' }
+  | { kind: 'setting'; key: string; place: 'easy' | 'pieces' | 'Colors' | 'Fonts' | 'Effects' | 'Shape' | 'Icon' }
   | { kind: 'word'; id: string };
 
 export interface SearchResult {
@@ -21,7 +21,7 @@ interface Entry extends SearchResult {
   also: string;
 }
 
-const site = (key: string, place: 'Colors' | 'Fonts' | 'Effects' | 'Shape', label: string, also: string): Entry => ({
+const site = (key: string, place: 'Colors' | 'Fonts' | 'Effects' | 'Shape' | 'Icon', label: string, also: string): Entry => ({
   target: { kind: 'setting', key, place },
   label,
   where: 'Whole site',
@@ -49,6 +49,7 @@ const SETTINGS: Entry[] = [
   site('radius', 'Shape', 'Box corners', 'round square rounded cards'),
   site('buttonRadius', 'Shape', 'Button corners', 'round square rounded pill buttons'),
   site('borderWidth', 'Shape', 'Box borders', 'thick thin lines outline'),
+  site('appIcon', 'Icon', 'App icon', 'home screen phone logo add to home screen favicon picture'),
   { target: { kind: 'setting', key: 'presets', place: 'easy' }, label: 'Ready-made colors', where: 'Easy', also: 'looks preset palette themes whole look' },
   { target: { kind: 'setting', key: 'oneColor', place: 'easy' }, label: 'Build from one color', where: 'Easy', also: 'make my colors palette dark light' },
   { target: { kind: 'setting', key: 'blobs', place: 'pieces' }, label: 'Floating color blobs', where: 'Pieces', also: 'spots bubbles background moving animation brightness speed' },

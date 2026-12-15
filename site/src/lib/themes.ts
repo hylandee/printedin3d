@@ -6,6 +6,7 @@
 // settings that differ from the base are stored, and only those generate CSS,
 // so a theme with no overrides looks exactly like its base.
 
+import { AppIcon, sanitizeAppIcon } from '@/lib/appIcon';
 import {
   PartStyle,
   PieceId,
@@ -66,9 +67,11 @@ export interface ThemeTokens {
   fontWeights?: Record<string, string>;
   /** Changed site words, by id (see themeWords). */
   words?: Record<string, string>;
+  /** Home screen icon (see appIcon). */
+  appIcon?: AppIcon;
 }
 
-type NestedKey = 'parts' | 'pieces' | 'fontWeights' | 'words';
+type NestedKey = 'parts' | 'pieces' | 'fontWeights' | 'words' | 'appIcon';
 /** The simple (single-value) settings. */
 export type TokenKey = Exclude<keyof ThemeTokens, NestedKey>;
 export type ResolvedTokens = Required<Omit<ThemeTokens, NestedKey>>;
@@ -233,6 +236,8 @@ export function sanitizeTokens(raw: unknown): ThemeTokens {
   if (weights) out.fontWeights = weights;
   const words = sanitizeWords(r.words);
   if (words) out.words = words;
+  const appIcon = sanitizeAppIcon(r.appIcon);
+  if (appIcon) out.appIcon = appIcon;
   return out;
 }
 
@@ -242,7 +247,7 @@ export function onlyOverrides(base: BaseVersion, tokens: ThemeTokens): ThemeToke
   const defaults = BASE_DEFAULTS[base];
   const out: ThemeTokens = {};
   (Object.keys(tokens) as (keyof ThemeTokens)[]).forEach((k) => {
-    if (k === 'parts' || k === 'pieces' || k === 'fontWeights' || k === 'words') return;
+    if (k === 'parts' || k === 'pieces' || k === 'fontWeights' || k === 'words' || k === 'appIcon') return;
     const v = tokens[k];
     if (v !== undefined && v !== defaults[k]) (out as Record<string, unknown>)[k] = v;
   });
@@ -252,12 +257,13 @@ export function onlyOverrides(base: BaseVersion, tokens: ThemeTokens): ThemeToke
   if (tokens.fontWeights && Object.keys(tokens.fontWeights).length) out.fontWeights = tokens.fontWeights;
   const words = sanitizeWords(tokens.words, true);
   if (words) out.words = words;
+  if (tokens.appIcon) out.appIcon = tokens.appIcon;
   return out;
 }
 
 export function resolveTokens(theme: ThemeRecord): ResolvedTokens | null {
   if (theme.base === '0.9') return null;
-  const { parts: _parts, pieces: _pieces, fontWeights: _weights, words: _words, ...simple } = theme.tokens;
+  const { parts: _parts, pieces: _pieces, fontWeights: _weights, words: _words, appIcon: _icon, ...simple } = theme.tokens;
   return { ...BASE_DEFAULTS[theme.base], ...simple };
 }
 
@@ -301,6 +307,12 @@ export function mergeThemes(stored: unknown): ThemeRecord[] {
     });
   }
   return Array.from(byVersion.values()).sort((a, b) => compareVersions(a.version, b.version));
+}
+
+/** Deleted themes, kept so phones that added one as an app still open it. */
+export function mergeDeleted(stored: unknown): ThemeRecord[] {
+  const list = (stored as { deleted?: unknown } | null)?.deleted;
+  return Array.isArray(list) ? mergeThemes({ themes: list }).filter((t) => !t.builtin) : [];
 }
 
 /** Whether the site can open on this theme. Hidden themes can't be shown, and
@@ -434,7 +446,7 @@ export function buildThemeCss(theme: ThemeRecord): string {
   const o = theme.tokens;
   const t = { ...d, ...o };
   const changed = (...keys: TokenKey[]) => keys.some((k) => o[k] !== undefined && o[k] !== d[k]);
-  const simpleKeys = (Object.keys(o) as (keyof ThemeTokens)[]).filter((k): k is TokenKey => k !== 'parts' && k !== 'pieces' && k !== 'fontWeights' && k !== 'words');
+  const simpleKeys = (Object.keys(o) as (keyof ThemeTokens)[]).filter((k): k is TokenKey => k !== 'parts' && k !== 'pieces' && k !== 'fontWeights' && k !== 'words' && k !== 'appIcon');
   const hasParts = !!o.parts && Object.keys(o.parts).length > 0;
   if (!simpleKeys.some((k) => changed(k)) && !hasParts) return '';
 

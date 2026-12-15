@@ -33,6 +33,8 @@ import {
 } from '@/lib/themeParts';
 import { PopupStep, previewPopup } from '@/lib/popupPreview';
 import FontPicker from '@/components/FontPicker';
+import { AppIcon, ICON_RANGES, IconStyle, LABEL_MAX, autoLook, iconLook } from '@/lib/appIcon';
+import { iconPreview, saveIconFiles, savePicture } from '@/lib/appIconFiles';
 import { SearchTarget, searchSettings } from '@/lib/themeSearch';
 import { WORD_DEFS, WORD_MAX, WordDef } from '@/lib/themeWords';
 import { saveThemes, setThemePreview, useThemeState } from '@/lib/themeStore';
@@ -135,6 +137,31 @@ function PeekButton() {
   );
 }
 
+/** A theme's app icon, as it looks now. */
+function ThemeIcon({ theme, size = 36 }: { theme: ThemeRecord; size?: number }) {
+  const [src, setSrc] = useState('');
+  const key = JSON.stringify([theme.version, theme.builtin, theme.base, theme.tokens]);
+  useEffect(() => {
+    const built = `/icon-v3/180-${theme.builtin ? theme.version : theme.base}.png`;
+    const look = iconLook(theme, resolveTokens(theme));
+    if (!look) {
+      setSrc(built);
+      return;
+    }
+    let live = true;
+    iconPreview(look)
+      .then((url) => live && setSrc(url))
+      .catch(() => live && setSrc(theme.tokens.appIcon?.urls?.['180'] ?? built));
+    return () => { live = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const box = { width: size, height: size, borderRadius: size * 0.22 };
+  return src
+    // eslint-disable-next-line @next/next/no-img-element
+    ? <img src={src} alt="" width={size} height={size} style={box} className="flex-shrink-0 border border-gray-200 shadow-sm" />
+    : <span style={box} className="flex-shrink-0 border border-dashed border-gray-300" aria-hidden="true" />;
+}
+
 function Section({ title, hint, open, onToggle, children }: { title: string; hint: string; open: boolean; onToggle: () => void; children: React.ReactNode }) {
   return (
     <div className="border border-gray-200 rounded-xl overflow-hidden">
@@ -156,13 +183,16 @@ function Section({ title, hint, open, onToggle, children }: { title: string; hin
 }
 
 export default function ThemeManager() {
-  const { themes, start } = useThemeState();
+  const { themes, start, deleted } = useThemeState();
   const [mode, setMode] = useState<'list' | 'add' | 'edit'>('list');
   const [tab, setTab] = useState<Tab>('easy');
   const [openSection, setOpenSection] = useState<string | null>(null);
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [search, setSearch] = useState('');
+  const [iconSrc, setIconSrc] = useState('');
+  const [iconBusy, setIconBusy] = useState('');
+  const [iconError, setIconError] = useState('');
   /** The setting picked from the search results, to scroll to and point out. */
   const [found, setFound] = useState<{ key: string } | null>(null);
   const [openPiece, setOpenPiece] = useState<string | null>(null);
@@ -247,6 +277,21 @@ export default function ThemeManager() {
       row.classList.remove('pi3d-found');
     };
   }, [found]);
+
+  // Draw the app icon as it will look
+  const iconKey = draft ? JSON.stringify([draft.base, draft.builtin, draft.version, draft.tokens]) : '';
+  useEffect(() => {
+    if (!draft) return;
+    const look = iconLook(draft, resolveTokens(draft));
+    if (!look) {
+      setIconSrc(`/icon-v3/180-${draft.builtin ? draft.version : draft.base}.png`);
+      return;
+    }
+    let live = true;
+    iconPreview(look).then((src) => live && setIconSrc(src)).catch(() => live && setIconSrc(''));
+    return () => { live = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [iconKey]);
 
   // Pick mode: click any marked part of the page to edit it.
   useEffect(() => {
@@ -383,7 +428,7 @@ export default function ThemeManager() {
     setNotice('');
     setSourceVersion(editable.some((t) => t.version === '1.2') ? '1.2' : editable[0]?.version ?? '1.2');
     setNewTitle('');
-    setNewVersion(nextVersion(themes));
+    setNewVersion(nextVersion([...themes, ...deleted]));
     setMode('add');
   };
 
@@ -391,6 +436,7 @@ export default function ThemeManager() {
     if (!title.trim()) return 'Give the theme a name.';
     if (!VERSION_PATTERN.test(version)) return 'The version should be numbers with dots, like 1.3 or 2.0.';
     if (version !== ignoreVersion && themes.some((t) => t.version === version)) return `There is already a v${version}. Pick another number.`;
+    if (deleted.some((t) => t.version === version)) return `v${version} belonged to a deleted theme that people’s app icons still open. Pick another number.`;
     return '';
   };
 
@@ -417,10 +463,10 @@ export default function ThemeManager() {
     setMode('list');
   };
 
-  const persist = async (list: ThemeRecord[], message: string, opensWith = start) => {
+  const persist = async (list: ThemeRecord[], message: string, opensWith = start, gone = deleted) => {
     setSaving(true);
     setError('');
-    const problem = await saveThemes(list, opensWith);
+    const problem = await saveThemes(list, opensWith, gone);
     setSaving(false);
     if (problem) {
       setError(`Could not save: ${problem}. Check you are signed in.`);
@@ -432,7 +478,7 @@ export default function ThemeManager() {
     setMode('list');
   };
 
-  const save = () => {
+  const save = async () => {
     if (!draft) return;
     const version = draft.version.trim();
     const problem = validate(version, draft.title, editingVersion);
@@ -440,7 +486,24 @@ export default function ThemeManager() {
       setError(problem);
       return;
     }
-    const finished = { ...draft, version, title: draft.title.trim() };
+    let finished: ThemeRecord = { ...draft, version, title: draft.title.trim() };
+    // Draw and store the app icon
+    const look = iconLook(finished, resolveTokens(finished));
+    const { urls: _old, ...icon }: AppIcon = finished.tokens.appIcon ?? { style: 'auto' };
+    if (look) {
+      setSaving(true);
+      setError('');
+      try {
+        const urls = await saveIconFiles(look);
+        finished = { ...finished, tokens: { ...finished.tokens, appIcon: { ...icon, urls } } };
+      } catch (e) {
+        setSaving(false);
+        setError(`Could not save the app icon: ${e instanceof Error ? e.message : 'unknown problem'}. Check you are signed in.`);
+        return;
+      }
+    } else if (finished.tokens.appIcon) {
+      finished = { ...finished, tokens: { ...finished.tokens, appIcon: icon } };
+    }
     const list = editingVersion === null ? [...themes, finished] : themes.map((t) => (t.version === editingVersion ? finished : t));
     let message = `Saved “${themeLabel(finished)}”. Visitors can pick it from the version menu${finished.hidden ? ' once you unhide it' : ''}.`;
     let opensWith = start;
@@ -459,10 +522,13 @@ export default function ThemeManager() {
   const remove = () => {
     if (!draft || editingVersion === null || draft.builtin) return;
     const wasStart = editingVersion === start;
+    // Kept out of sight, so app icons made from it still open it
+    const gone = themes.find((t) => t.version === editingVersion);
     persist(
       themes.filter((t) => t.version !== editingVersion),
-      `Deleted v${editingVersion}.${wasStart ? ` The site opens on v${DEFAULT_VERSION} again.` : ''}`,
+      `Deleted v${editingVersion}.${wasStart ? ` The site opens on v${DEFAULT_VERSION} again.` : ''} People who added it to their phone as an app still get it when they open the app.`,
       wasStart ? DEFAULT_VERSION : start,
+      gone ? [...deleted.filter((t) => t.version !== gone.version), gone] : deleted,
     );
   };
 
@@ -500,6 +566,105 @@ export default function ThemeManager() {
       }
       setFound({ key: target.key });
     }
+  };
+
+  // ── App icon ────────────────────────────────────────────────────────────
+
+  const setIcon = (next: AppIcon | undefined, key: string) => {
+    if (!draft) return;
+    const tokens = { ...draft.tokens };
+    if (next) tokens.appIcon = next;
+    else delete tokens.appIcon;
+    commit({ ...draft, tokens }, key);
+  };
+
+  const pickPicture = async (file: File | undefined) => {
+    if (!file || !draft) return;
+    setIconError('');
+    setIconBusy('Uploading the picture…');
+    try {
+      const picture = await savePicture(file);
+      setIcon({ style: 'picture', picture }, 'icon-picture');
+    } catch (e) {
+      setIconError(`That picture didn’t upload: ${e instanceof Error ? e.message : 'unknown problem'}. Try another one, or check you are signed in.`);
+    }
+    setIconBusy('');
+  };
+
+  const iconEditor = () => {
+    if (!draft || !resolved || draft.base === '0.9') return null;
+    const icon = draft.tokens.appIcon;
+    const style: IconStyle | 'original' = icon?.style ?? (draft.builtin ? 'original' : 'auto');
+    const auto = autoLook(resolved, draft.tokens, draft.base);
+    const design = { bg: icon?.bg ?? auto.bg, color: icon?.color ?? auto.color };
+    const { urls: _urls, ...current } = icon ?? { style: 'design' as IconStyle };
+    const setDesign = (patch: Partial<AppIcon>, key: string) => setIcon({ ...current, style: 'design', bg: design.bg, color: design.color, ...patch }, `icon-${key}`);
+    const setPicture = (patch: Partial<AppIcon>, key: string) => setIcon({ ...current, style: 'picture', ...patch }, `icon-${key}`);
+    const num = (k: keyof typeof ICON_RANGES) => icon?.[k] ?? ICON_RANGES[k].default;
+    const choices: [IconStyle | 'original', string][] = [
+      ...(draft.builtin ? [['original', 'Original'] as [IconStyle | 'original', string]] : []),
+      ['auto', 'Theme colors'], ['design', 'Design'], ['picture', 'Picture'],
+    ];
+    return (
+      <div data-setting="appIcon" className="flex flex-col gap-3 rounded-lg">
+        <div className="flex items-center gap-3">
+          {iconSrc
+            // eslint-disable-next-line @next/next/no-img-element
+            ? <img src={iconSrc} alt="App icon preview" width={64} height={64} className="h-16 w-16 flex-shrink-0 rounded-2xl border border-gray-200 shadow" />
+            : <span className="h-16 w-16 flex-shrink-0 rounded-2xl border border-dashed border-gray-300" />}
+          <p className="text-xs text-gray-500">
+            The icon people get when they add the site to their phone’s home screen. Opening it always brings them to this theme, even if you hide or delete it later. Phones that already added it keep their old icon until they add it again.
+          </p>
+        </div>
+        {segmented<IconStyle | 'original'>(choices, style, (v) => {
+          setIconError('');
+          if (v === 'original') setIcon(undefined, 'icon-style');
+          else if (v === 'auto') setIcon(draft.builtin ? { style: 'auto' } : undefined, 'icon-style');
+          else if (v === 'design') setDesign({}, 'style');
+          else setPicture({}, 'style');
+        })}
+        {style === 'original' && <p className="text-xs text-gray-500">The icon v{draft.version} has always had.</p>}
+        {style === 'auto' && <p className="text-xs text-gray-500">Made from this theme’s background and big hexagon colors. It changes when you change those.</p>}
+        {style === 'design' && (
+          <>
+            {field('Background', null, colorInput(design.bg, (v) => setDesign({ bg: v }, 'bg'), 'Icon background'))}
+            {checkbox('Fade to a second background color', !!icon?.bg2, (on) => setDesign({ bg2: on ? design.color : undefined }, 'bg2-on'))}
+            {icon?.bg2 && field('Second background color', null, colorInput(icon.bg2, (v) => setDesign({ bg2: v }, 'bg2'), 'Icon second background'))}
+            {field('Hexagon', null, colorInput(design.color, (v) => setDesign({ color: v }, 'color'), 'Icon hexagon color'))}
+            {checkbox('Blend the hexagon into a second color', !!icon?.color2, (on) => setDesign({ color2: on ? design.bg : undefined }, 'color2-on'))}
+            {icon?.color2 && field('Second hexagon color', null, colorInput(icon.color2, (v) => setDesign({ color2: v }, 'color2'), 'Icon second hexagon color'))}
+            {field('Size', 'How much of the icon the hexagon fills.', range(num('size'), ICON_RANGES.size.min, ICON_RANGES.size.max, 1, (n) => setDesign({ size: n }, 'size'), ['Small', 'Big']), () => setDesign({ size: undefined }, 'size'), icon?.size !== undefined)}
+            {field('Line thickness', null, range(num('thickness'), ICON_RANGES.thickness.min, ICON_RANGES.thickness.max, 0.5, (n) => setDesign({ thickness: n }, 'thickness'), ['Thin', 'Thick']), () => setDesign({ thickness: undefined }, 'thickness'), icon?.thickness !== undefined)}
+            {field('Turn', 'Turn it so a point or a flat side is on top.', range(num('rotate'), ICON_RANGES.rotate.min, ICON_RANGES.rotate.max, 1, (n) => setDesign({ rotate: n }, 'rotate'), ['Point on top', 'Flat on top']), () => setDesign({ rotate: undefined }, 'rotate'), icon?.rotate !== undefined)}
+            {field('Inside', 'Hollow shows only the outline. Filled colors in the middle. Glass adds a shine.', segmented<'none' | 'solid' | 'glass'>([['none', 'Hollow'], ['solid', 'Filled'], ['glass', 'Glass']], icon?.fill ?? 'none', (v) => setDesign({ fill: v === 'none' ? undefined : v }, 'fill')))}
+            {icon?.fill === 'solid' && field('Fill color', null, colorInput(icon.fillColor ?? design.color, (v) => setDesign({ fillColor: v }, 'fillColor'), 'Icon fill color'))}
+            {checkbox('Shadow hexagon behind it', !!icon?.shadow, (on) => setDesign({ shadow: on ? readableOn(design.bg) : undefined }, 'shadow-on'))}
+            {icon?.shadow && field('Shadow color', 'A second outline just behind the first, like 1.1’s logo.', colorInput(icon.shadow, (v) => setDesign({ shadow: v }, 'shadow'), 'Icon shadow color'))}
+            {field('Word', `Up to ${LABEL_MAX} letters along the bottom, like “BETA”. Leave it empty for none.`, (
+              <input type="text" value={icon?.label ?? ''} maxLength={LABEL_MAX} onChange={(e) => setDesign({ label: e.target.value.replace(/[^\p{L}\p{N} !?.&'-]/gu, '') || undefined }, 'label')} className={inputCls} />
+            ))}
+            {icon?.label && field('Word color', null, colorInput(icon.labelColor ?? design.color, (v) => setDesign({ labelColor: v }, 'labelColor'), 'Icon word color'))}
+            {icon?.label && checkbox('Box behind the word', !!icon.labelBg, (on) => setDesign({ labelBg: on ? design.color : undefined, labelColor: on ? design.bg : icon.labelColor }, 'labelBg-on'))}
+            {icon?.label && icon.labelBg && field('Box color', null, colorInput(icon.labelBg, (v) => setDesign({ labelBg: v }, 'labelBg'), 'Icon word box color'))}
+          </>
+        )}
+        {style === 'picture' && (
+          <label className="flex flex-col gap-1 text-sm font-semibold text-gray-800">
+            {icon?.picture ? 'Choose a different picture' : 'Choose a picture'}
+            <input type="file" accept="image/png,image/jpeg,image/webp" disabled={!!iconBusy} onChange={(e) => { pickPicture(e.target.files?.[0]); e.target.value = ''; }} className="text-sm font-normal text-gray-700" />
+            <span className="text-xs font-normal text-gray-500">Square pictures work best. Others are cut to a square from the middle.{!icon?.picture && ' Until you pick one, the original icon is used.'}</span>
+          </label>
+        )}
+        {style === 'picture' && icon?.picture && (
+          <>
+            {field('Zoom', 'Slide right to zoom in. Slide left to shrink the picture and show a background around it.', range(num('zoom'), ICON_RANGES.zoom.min, ICON_RANGES.zoom.max, 5, (n) => setPicture({ zoom: n }, 'zoom'), ['Smaller', 'Closer']), () => setPicture({ zoom: undefined }, 'zoom'), icon.zoom !== undefined)}
+            {num('zoom') < 100 && field('Background', 'Shows around the picture.', colorInput(icon.bg ?? resolved.background, (v) => setPicture({ bg: v }, 'bg'), 'Icon background'))}
+          </>
+        )}
+        {iconBusy && <p className="text-sm text-gray-600">{iconBusy}</p>}
+        {iconError && <p role="alert" className="text-sm font-semibold text-red-600">{iconError}</p>}
+      </div>
+    );
   };
 
   // ── Controls (plain functions, not components, so pickers aren't rebuilt mid-drag) ──
@@ -977,7 +1142,7 @@ export default function ThemeManager() {
               onClick={() => setSourceVersion(t.version)}
               className={`flex items-center gap-3 px-3 py-2 rounded-lg border text-left text-sm ${sourceVersion === t.version ? 'border-purple-600 bg-purple-50 ring-2 ring-purple-300' : 'border-gray-200 bg-white hover:bg-gray-50'}`}
             >
-              <Swatch tokens={resolveTokens(t)} />
+              <ThemeIcon theme={t} size={32} />
               <span className="font-semibold text-gray-800">v{themeLabel(t)}</span>
             </button>
           ))}
@@ -1017,6 +1182,15 @@ export default function ThemeManager() {
         {/* Name, version, undo */}
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              title="Change the app icon"
+              aria-label="Change the app icon"
+              onClick={() => { setSearch(''); setTab('parts'); setSelectedPart(null); setOpenSection('Icon'); setFound({ key: 'appIcon' }); }}
+              className="flex-shrink-0 rounded-xl hover:ring-2 hover:ring-purple-400"
+            >
+              <ThemeIcon theme={draft} size={40} />
+            </button>
             <input
               value={draft.title}
               maxLength={MAX_TITLE_LENGTH}
@@ -1297,6 +1471,9 @@ export default function ThemeManager() {
                 </div>
               ))}
             </Section>
+            <Section title="App icon" hint="The icon on people’s phones, and the theme it opens" open={openSection === 'Icon'} onToggle={() => toggleSection('Icon')}>
+              {iconEditor()}
+            </Section>
             <Section title="Shape" hint="Corners and borders" open={openSection === 'Shape'} onToggle={() => toggleSection('Shape')}>
               {sliderRow('Box corners', 'radius', 'Slide right for rounder corners on cards and boxes.', ['Square', 'Round'])}
               {sliderRow('Button corners', 'buttonRadius', 'Slide right for rounder buttons. All the way right makes them fully rounded at the ends.', ['Square', 'Pill'])}
@@ -1313,7 +1490,7 @@ export default function ThemeManager() {
                 <input type="checkbox" checked={!!draft.hidden} onChange={(e) => commit({ ...draft, hidden: e.target.checked }, 'hidden')} className="accent-purple-600 h-5 w-5" />
                 <span>
                   <span className="block font-semibold">Hide from visitors</span>
-                  <span className="block text-xs text-gray-500">Keep it out of the version menu while you work on it</span>
+                  <span className="block text-xs text-gray-500">Keep it out of the version menu while you work on it. People who added it to their phone as an app still get it.</span>
                 </span>
               </label>
             )}
@@ -1391,7 +1568,7 @@ export default function ThemeManager() {
           const status = t.base === '0.9' ? "can't be edited" : t.builtin ? (edited ? 'original, changed' : 'original') : `your theme · built on ${t.base}`;
           return (
             <div key={t.version} className="w-full px-3 py-2 text-sm rounded-lg border bg-white border-gray-200 text-gray-700 flex items-center gap-3">
-              <Swatch tokens={resolveTokens(t)} />
+              <ThemeIcon theme={t} />
               <div className="flex-1 min-w-0">
                 <p className="font-semibold text-gray-800 break-words">v{themeLabel(t)}</p>
                 <p className="text-xs text-gray-500">{status}{t.hidden ? ' · hidden' : ''}{t.version === start ? ' · people see this first' : ''}</p>
