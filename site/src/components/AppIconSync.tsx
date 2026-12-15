@@ -36,7 +36,7 @@ function manifestFor(theme: ThemeRecord, urls: Record<string, string>, color: st
     name: beta ? 'Printed In 3D Beta' : 'Printed In 3D',
     short_name: beta ? 'PI3D Beta' : 'Printed In 3D',
     description: '3D printed fidget hexagons, made to order.',
-    start_url: `${site}/homepage?${APP_THEME_PARAM}=${encodeURIComponent(theme.version)}`,
+    start_url: `${site}${window.location.pathname}?${APP_THEME_PARAM}=${encodeURIComponent(theme.version)}`,
     scope: `${site}/`,
     display: 'standalone',
     background_color: color,

@@ -8,7 +8,9 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'Printed In 3D',
     short_name: 'Printed In 3D',
     description: '3D printed fidget hexagons, made to order.',
-    start_url: '/homepage',
+    // No start_url: phones then open the app at the address it was added
+    // from, which names the theme (see AppIconSync).
+    scope: '/',
     display: 'standalone',
     background_color: '#1E4369',
     theme_color: '#1E4369',

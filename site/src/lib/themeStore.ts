@@ -62,15 +62,28 @@ function readSelected(): string {
   return '';
 }
 
-/** Read once per visit: opening the app icon starts a new visit. */
+/** Whether the site is open as an app from a home screen icon. */
+function openAsApp(): boolean {
+  try {
+    return window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Read once per visit: opening the app icon starts a new visit. Inside the
+ * app it's also kept for good, in case the phone reopens the app at an
+ * address without the theme. */
 function readAppTheme(): string {
   try {
+    const app = openAsApp();
     const fromAddress = new URLSearchParams(window.location.search).get(APP_THEME_PARAM) ?? '';
     if (VERSION_PATTERN.test(fromAddress)) {
       sessionStorage.setItem(APP_THEME_KEY, fromAddress);
+      if (app) localStorage.setItem(APP_THEME_KEY, fromAddress);
       return fromAddress;
     }
-    return sessionStorage.getItem(APP_THEME_KEY) ?? '';
+    return sessionStorage.getItem(APP_THEME_KEY) ?? (app ? localStorage.getItem(APP_THEME_KEY) ?? '' : '');
   } catch {
     return '';
   }
