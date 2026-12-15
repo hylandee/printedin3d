@@ -13,7 +13,11 @@ const FONTS_HREF =
 // The built pages contain the 1.2 design. If this visitor should see another
 // theme, or it isn't known yet (first visit), keep the page blank until the
 // theme is ready (themeStore.ts), for 1.2 seconds at most.
-const THEME_WAIT_SCRIPT = `try{if(/^\\/(homepage|products)/.test(location.pathname)){var l=localStorage,c=l.getItem('pi3d-themes-cache'),v=l.getItem('pi3d-design-version')||(l.getItem('pi3d-design')==='old'?'1.0':c===null?'':(c&&JSON.parse(c).start)||'1.2');if(v!=='1.2'){var h=document.documentElement;h.classList.add('pi3d-wait');setTimeout(function(){h.classList.remove('pi3d-wait')},1200)}}}catch(e){}`;
+// Runs before the page shows. Hides it briefly if a theme other than 1.2 is
+// coming (so 1.2 doesn't flash first), and puts the theme in the address
+// right away: iPhones can save the address for a home screen app as soon as
+// the page loads, and the theme in it is what the app opens on.
+const THEME_WAIT_SCRIPT = `try{var l=localStorage,c=l.getItem('pi3d-themes-cache'),s=null;try{s=c?JSON.parse(c):null}catch(e){}var v=l.getItem('pi3d-design-version')||(l.getItem('pi3d-design')==='old'?'1.0':c===null?'':(s&&s.start)||'1.2');if(/^\\/(homepage|products)/.test(location.pathname)){if(v!=='1.2'){var h=document.documentElement;h.classList.add('pi3d-wait');setTimeout(function(){h.classList.remove('pi3d-wait')},1200)}var q=new URLSearchParams(location.search);if(c!==null&&!q.get('theme')){var t=v||(s&&s.start)||'1.2',f=s&&s.themes&&s.themes.filter(function(x){return x.version===t})[0];if(f&&f.hidden)t=(s&&s.start)||'1.2';q.set('theme',t);sessionStorage.setItem('pi3d-auto-theme',t);history.replaceState(history.state,'',location.pathname+'?'+q+location.hash)}}}catch(e){}`;
 
 export const viewport: Viewport = {
   width: 'device-width',

@@ -43,6 +43,9 @@ interface ThemeState {
  * the theme it was made from, even after that theme is hidden or deleted. */
 export const APP_THEME_PARAM = 'theme';
 const APP_THEME_KEY = 'pi3d-app-theme';
+/** The theme this site itself put in the address on this visit, which isn't
+ * an app icon's choice. */
+export const AUTO_THEME_KEY = 'pi3d-auto-theme';
 
 const INITIAL: ThemeState = { themes: BUILTIN_THEMES, selected: '', start: DEFAULT_VERSION, preview: null, deleted: [], appTheme: '' };
 let state: ThemeState = INITIAL;
@@ -78,7 +81,8 @@ function readAppTheme(): string {
   try {
     const app = openAsApp();
     const fromAddress = new URLSearchParams(window.location.search).get(APP_THEME_PARAM) ?? '';
-    if (VERSION_PATTERN.test(fromAddress)) {
+    const putThereByUs = !!fromAddress && sessionStorage.getItem(AUTO_THEME_KEY) === fromAddress;
+    if (VERSION_PATTERN.test(fromAddress) && !putThereByUs) {
       sessionStorage.setItem(APP_THEME_KEY, fromAddress);
       if (app) localStorage.setItem(APP_THEME_KEY, fromAddress);
       return fromAddress;

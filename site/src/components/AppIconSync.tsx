@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { iconLook } from '@/lib/appIcon';
 import { ThemeRecord, resolveTokens } from '@/lib/themes';
-import { APP_THEME_PARAM, activeTheme, initThemeStore, useThemeState } from '@/lib/themeStore';
+import { APP_THEME_PARAM, AUTO_THEME_KEY, activeTheme, initThemeStore, useThemeState } from '@/lib/themeStore';
 
 function setLink(rel: string, href: string, sizes?: string) {
   const selector = sizes ? `link[rel="${rel}"][sizes="${sizes}"]` : `link[rel="${rel}"]`;
@@ -46,6 +46,10 @@ function manifestFor(theme: ThemeRecord, urls: Record<string, string>, color: st
   return `data:application/manifest+json,${encodeURIComponent(JSON.stringify(manifest))}`;
 }
 
+function isApple(): boolean {
+  return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
 const BUILT_COLORS: Record<string, string> = { '0.9': '#F0C030', '1.0': '#FFFFFF', '1.1': '#1E0F33', '1.2': '#1E4369' };
 
 function apply(theme: ThemeRecord) {
@@ -58,13 +62,23 @@ function apply(theme: ThemeRecord) {
     urls = Object.fromEntries(['180', '192', '512'].map((s) => [s, `/icon-v3/${s}-${v}.png`]));
   }
   setLink('apple-touch-icon', urls['180'], '180x180');
-  setLink('manifest', manifestFor(theme, urls, t?.background ?? BUILT_COLORS[theme.base] ?? '#1E4369'));
+  if (isApple()) {
+    // iPhones use the app file's start page instead of the page's address,
+    // and may read it before the theme is in the address. Without the file
+    // they save the address itself, theme included.
+    document.head.querySelectorAll('link[rel="manifest"]').forEach((el) => el.remove());
+  } else {
+    setLink('manifest', manifestFor(theme, urls, t?.background ?? BUILT_COLORS[theme.base] ?? '#1E4369'));
+  }
 
   // iPhones open a home screen app at the address it was added from, so keep
   // the theme in the address too
   const address = new URL(window.location.href);
   if (address.searchParams.get(APP_THEME_PARAM) !== theme.version) {
     address.searchParams.set(APP_THEME_PARAM, theme.version);
+    try {
+      sessionStorage.setItem(AUTO_THEME_KEY, theme.version);
+    } catch {}
     window.history.replaceState(window.history.state, '', address.href);
   }
 }
@@ -79,9 +93,13 @@ export default function AppIconSync() {
     initThemeStore();
   }, []);
 
+  // Until the theme list loads, an app icon's hidden or deleted theme isn't
+  // known yet: wait, rather than writing another theme into the address
+  const waiting = !!state.appTheme && theme.version !== state.appTheme;
+
   useEffect(() => {
-    apply(theme);
-  }, [theme, pathname]);
+    if (!waiting) apply(theme);
+  }, [theme, pathname, waiting]);
 
   return null;
 }
