@@ -46,6 +46,8 @@ const APP_THEME_KEY = 'pi3d-app-theme';
 /** The theme this site itself put in the address on this visit, which isn't
  * an app icon's choice. */
 export const AUTO_THEME_KEY = 'pi3d-auto-theme';
+/** Set by the theme editor's "Open it to add" button: show how to add it. */
+export const ADD_HINT_KEY = 'pi3d-add-hint';
 
 const INITIAL: ThemeState = { themes: BUILTIN_THEMES, selected: '', start: DEFAULT_VERSION, preview: null, deleted: [], appTheme: '' };
 let state: ThemeState = INITIAL;
