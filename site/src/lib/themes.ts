@@ -175,7 +175,10 @@ const FONT_BY_NAME = new Map(FONT_OPTIONS.map((f) => [f.name, f]));
 
 // ── Validation ───────────────────────────────────────────────────────────────
 
-export const VERSION_PATTERN = /^\d{1,3}(\.\d{1,3}){0,2}$/;
+/** Any version with a dot in it, like 1.3, 2.0 or summer.2: up to
+ * MAX_VERSION_LENGTH characters, no spaces at the ends. */
+export const MAX_VERSION_LENGTH = 12;
+export const VERSION_PATTERN = /^(?=.*\.)(?!\s)(?!.*\s$)[^\p{Cc}]{1,12}$/u;
 export const MAX_TITLE_LENGTH = 30;
 
 const COLOR_KEYS = [
@@ -268,10 +271,16 @@ export function resolveTokens(theme: ThemeRecord): ResolvedTokens | null {
 }
 
 export function compareVersions(a: string, b: string): number {
-  const pa = a.split('.').map(Number);
-  const pb = b.split('.').map(Number);
+  // Number parts in number order (1.10 after 1.9); anything else by letters,
+  // after the numbers
+  const pa = a.split('.');
+  const pb = b.split('.');
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    const x = pa[i] ?? '0';
+    const y = pb[i] ?? '0';
+    const nx = /^\d+$/.test(x);
+    const ny = /^\d+$/.test(y);
+    const d = nx && ny ? Number(x) - Number(y) : nx ? -1 : ny ? 1 : x.localeCompare(y);
     if (d !== 0) return d;
   }
   return 0;

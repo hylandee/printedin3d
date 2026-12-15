@@ -11,6 +11,7 @@ import {
   ThemeTokens,
   TokenKey,
   VERSION_PATTERN,
+  MAX_VERSION_LENGTH,
   canStart,
   compareVersions,
   onlyOverrides,
@@ -99,7 +100,9 @@ const btnSecondary = 'flex-1 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded
 const HINT_STYLE_ID = 'pi3d-theme-hints';
 
 function nextVersion(themes: ThemeRecord[]): string {
-  const highest = [...themes].sort((a, b) => compareVersions(b.version, a.version))[0]?.version ?? '1.2';
+  // Counts up from the highest plain number version, like 1.3 → 1.4
+  const numbered = themes.filter((t) => /^\d+(\.\d+)+$/.test(t.version));
+  const highest = [...numbered].sort((a, b) => compareVersions(b.version, a.version))[0]?.version ?? '1.2';
   const parts = highest.split('.');
   parts[parts.length - 1] = String(Number(parts[parts.length - 1]) + 1);
   return parts.join('.');
@@ -434,7 +437,7 @@ export default function ThemeManager() {
 
   const validate = (version: string, title: string, ignoreVersion: string | null): string => {
     if (!title.trim()) return 'Give the theme a name.';
-    if (!VERSION_PATTERN.test(version)) return 'The version should be numbers with dots, like 1.3 or 2.0.';
+    if (!VERSION_PATTERN.test(version)) return `The version needs a dot in it, like 1.3 or summer.2 (up to ${MAX_VERSION_LENGTH} characters).`;
     if (version !== ignoreVersion && themes.some((t) => t.version === version)) return `There is already a v${version}. Pick another number.`;
     if (deleted.some((t) => t.version === version)) return `v${version} belonged to a deleted theme that people’s app icons still open. Pick another number.`;
     return '';
@@ -1155,7 +1158,7 @@ export default function ThemeManager() {
           3. Version number
           <div className="flex items-center gap-1">
             <span className="text-gray-500">v</span>
-            <input value={newVersion} onChange={(e) => setNewVersion(e.target.value)} placeholder="1.3" className={inputCls} />
+            <input value={newVersion} maxLength={MAX_VERSION_LENGTH} onChange={(e) => setNewVersion(e.target.value)} placeholder="1.3" className={inputCls} />
           </div>
           <span className="text-xs font-normal text-gray-500">
             Shown in the version menu as &ldquo;{newVersion || '1.3'} {newTitle || 'rereredesign'}&rdquo;.
@@ -1205,8 +1208,9 @@ export default function ThemeManager() {
                 disabled={!!draft.builtin}
                 onChange={(e) => commit({ ...draft, version: e.target.value }, 'version')}
                 aria-label="Version number"
-                title={draft.builtin ? 'Built-in versions keep their number (app icons use it)' : 'Version number'}
-                className="w-14 border border-gray-300 rounded-lg px-1.5 py-1.5 text-sm text-gray-800 disabled:bg-gray-100 disabled:text-gray-500"
+                maxLength={MAX_VERSION_LENGTH}
+                title={draft.builtin ? 'Built-in versions keep their number (app icons use it)' : 'Version: anything with a dot in it'}
+                className="w-24 border border-gray-300 rounded-lg px-1.5 py-1.5 text-sm text-gray-800 disabled:bg-gray-100 disabled:text-gray-500"
               />
             </span>
           </div>
