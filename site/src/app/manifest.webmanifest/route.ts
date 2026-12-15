@@ -1,9 +1,9 @@
 export const dynamic = 'force-static';
 
-import type { MetadataRoute } from 'next';
-
-export default function manifest(): MetadataRoute.Manifest {
-  return {
+// A plain file, not Next's manifest.ts: that adds a link to every page, and
+// iPhones must not get one (layout.tsx adds it for other phones).
+export function GET() {
+  const manifest = {
     id: '/homepage?v=3',
     name: 'Printed In 3D',
     short_name: 'Printed In 3D',
@@ -21,4 +21,5 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: '/icon-v3/512-1.2.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ],
   };
+  return new Response(JSON.stringify(manifest), { headers: { 'Content-Type': 'application/manifest+json' } });
 }

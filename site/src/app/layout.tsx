@@ -17,7 +17,7 @@ const FONTS_HREF =
 // coming (so 1.2 doesn't flash first), and puts the theme in the address
 // right away: iPhones can save the address for a home screen app as soon as
 // the page loads, and the theme in it is what the app opens on.
-const THEME_WAIT_SCRIPT = `try{var l=localStorage,c=l.getItem('pi3d-themes-cache'),s=null;try{s=c?JSON.parse(c):null}catch(e){}var v=l.getItem('pi3d-design-version')||(l.getItem('pi3d-design')==='old'?'1.0':c===null?'':(s&&s.start)||'1.2');if(/^\\/(homepage|products)/.test(location.pathname)){if(v!=='1.2'){var h=document.documentElement;h.classList.add('pi3d-wait');setTimeout(function(){h.classList.remove('pi3d-wait')},1200)}var q=new URLSearchParams(location.search);if(c!==null&&!q.get('theme')){var t=v||(s&&s.start)||'1.2',f=s&&s.themes&&s.themes.filter(function(x){return x.version===t})[0];if(f&&f.hidden)t=(s&&s.start)||'1.2';q.set('theme',t);sessionStorage.setItem('pi3d-auto-theme',t);history.replaceState(history.state,'',location.pathname+'?'+q+location.hash)}}}catch(e){}`;
+const THEME_WAIT_SCRIPT = `try{sessionStorage.getItem('pi3d-launch')||sessionStorage.setItem('pi3d-launch',location.pathname+location.search)}catch(e){}try{if(!(/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1))){var m=document.createElement('link');m.rel='manifest';m.href='/manifest.webmanifest';document.head.appendChild(m)}}catch(e){}try{var l=localStorage,c=l.getItem('pi3d-themes-cache'),s=null;try{s=c?JSON.parse(c):null}catch(e){}var v=l.getItem('pi3d-design-version')||(l.getItem('pi3d-design')==='old'?'1.0':c===null?'':(s&&s.start)||'1.2');if(/^\\/(homepage|products)/.test(location.pathname)){if(v!=='1.2'){var h=document.documentElement;h.classList.add('pi3d-wait');setTimeout(function(){h.classList.remove('pi3d-wait')},1200)}var q=new URLSearchParams(location.search);if(c!==null&&!q.get('theme')){var t=v||(s&&s.start)||'1.2',f=s&&s.themes&&s.themes.filter(function(x){return x.version===t})[0];if(f&&f.hidden)t=(s&&s.start)||'1.2';q.set('theme',t);sessionStorage.setItem('pi3d-auto-theme',t);history.replaceState(history.state,'',location.pathname+'?'+q+location.hash)}}}catch(e){}`;
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -37,7 +37,6 @@ export const metadata: Metadata = {
       { url: '/icon-v3/180-1.2.png', sizes: '180x180', type: 'image/png' },
     ],
   },
-  manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,
     title: 'Printed In 3D',

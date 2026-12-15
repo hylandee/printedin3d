@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { iconLook } from '@/lib/appIcon';
 import { ThemeRecord, resolveTokens } from '@/lib/themes';
@@ -101,5 +101,19 @@ export default function AppIconSync() {
     if (!waiting) apply(theme);
   }, [theme, pathname, waiting]);
 
-  return null;
+  // For now: inside a home screen app, show how it was opened, to find out
+  // why an icon opens the wrong theme on some phones
+  const [check, setCheck] = useState('');
+  useEffect(() => {
+    try {
+      const app = window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+      if (app) setCheck(`opened at ${sessionStorage.getItem('pi3d-launch') ?? '?'}`);
+    } catch {}
+  }, []);
+  if (!check) return null;
+  return (
+    <p style={{ position: 'fixed', left: 4, bottom: 4, zIndex: 99999, background: '#000', color: '#fff', font: '11px system-ui', padding: '2px 6px', borderRadius: 4, pointerEvents: 'none' }}>
+      App check: {check} · icon theme {state.appTheme || 'none'} · showing {theme.version} · {state.themes.length} themes, {state.deleted.length} deleted
+    </p>
+  );
 }
