@@ -37,7 +37,7 @@ import { AppIcon, ICON_RANGES, IconStyle, LABEL_MAX, autoLook, iconLook } from '
 import { iconPreview, saveIconFiles, savePicture } from '@/lib/appIconFiles';
 import { SearchTarget, searchSettings } from '@/lib/themeSearch';
 import { WORD_DEFS, WORD_MAX, WordDef } from '@/lib/themeWords';
-import { ADD_HINT_KEY, APP_THEME_PARAM, AUTO_THEME_KEY, saveThemes, setThemePreview, useThemeState } from '@/lib/themeStore';
+import { saveThemes, setThemePreview, useThemeState } from '@/lib/themeStore';
 
 type NumberKey = keyof typeof NUMBER_RANGES;
 type Tab = 'easy' | 'parts' | 'pieces';
@@ -138,16 +138,6 @@ function PeekButton() {
 }
 
 /** A theme's app icon, as it looks now. */
-/** Opens a theme the way its app icon does, so the address a phone saves for
- * the icon names it. */
-function openForPhone(version: string) {
-  try {
-    sessionStorage.removeItem(AUTO_THEME_KEY);
-    sessionStorage.setItem(ADD_HINT_KEY, version);
-  } catch {}
-  window.location.href = `/homepage/?${APP_THEME_PARAM}=${encodeURIComponent(version)}`;
-}
-
 function ThemeIcon({ theme, size = 36 }: { theme: ThemeRecord; size?: number }) {
   const [src, setSrc] = useState('');
   const key = JSON.stringify([theme.version, theme.builtin, theme.base, theme.tokens]);
@@ -623,7 +613,7 @@ export default function ThemeManager() {
             ? <img src={iconSrc} alt="App icon preview" width={64} height={64} className="h-16 w-16 flex-shrink-0 rounded-2xl border border-gray-200 shadow" />
             : <span className="h-16 w-16 flex-shrink-0 rounded-2xl border border-dashed border-gray-300" />}
           <p className="text-xs text-gray-500">
-            The icon people get when they add the site to their phone’s home screen. Opening it always brings them to this theme, even if you hide or delete it later. Phones that already added it keep their old icon until they add it again.
+            The icon people get when they add the site to their phone’s home screen. Opening it always brings them to this theme, even if you hide or delete it later. To put this theme on your own phone, add the site to your home screen while it’s open here. Phones that already added it keep their old icon until they add it again.
           </p>
         </div>
         {segmented<IconStyle | 'original'>(choices, style, (v) => {
@@ -673,19 +663,6 @@ export default function ThemeManager() {
         )}
         {iconBusy && <p className="text-sm text-gray-600">{iconBusy}</p>}
         {iconError && <p role="alert" className="text-sm font-semibold text-red-600">{iconError}</p>}
-        <div className="flex flex-col gap-1 rounded-lg bg-gray-50 border border-gray-200 p-3">
-          <p className="text-sm font-semibold text-gray-800">Put it on a phone</p>
-          {unsaved || editingVersion === null ? (
-            <p className="text-xs text-gray-500">Save the theme first. Then this button opens it, ready to add to a home screen.</p>
-          ) : (
-            <>
-              <p className="text-xs text-gray-500">Do this on the phone. It opens v{draft.version} on its own, hidden or not. Then add that page to the home screen.</p>
-              <button type="button" onClick={() => openForPhone(draft.version)} className="self-start text-sm font-bold bg-purple-600 text-white rounded-lg px-3 py-2 hover:bg-purple-700">
-                Open v{draft.version} to add it
-              </button>
-            </>
-          )}
-        </div>
       </div>
     );
   };

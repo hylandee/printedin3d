@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { iconLook } from '@/lib/appIcon';
 import { ThemeRecord, resolveTokens } from '@/lib/themes';
-import { ADD_HINT_KEY, APP_THEME_PARAM, AUTO_THEME_KEY, activeTheme, initThemeStore, useThemeState } from '@/lib/themeStore';
+import { APP_THEME_PARAM, AUTO_THEME_KEY, activeTheme, initThemeStore, useThemeState } from '@/lib/themeStore';
 
 function setLink(rel: string, href: string, sizes?: string) {
   const selector = sizes ? `link[rel="${rel}"][sizes="${sizes}"]` : `link[rel="${rel}"]`;
@@ -85,8 +85,11 @@ function apply(theme: ThemeRecord) {
 
 export default function AppIconSync() {
   const state = useThemeState();
-  // What visitors see, not the theme being edited
-  const theme = activeTheme({ ...state, preview: null });
+  // The theme on screen, so adding the page to a home screen always gets it.
+  // In the theme editor that's the theme being edited, as last saved (a new,
+  // unsaved one has no address yet).
+  const editing = state.preview && (state.themes.find((t) => t.version === state.preview?.version) ?? state.deleted.find((t) => t.version === state.preview?.version));
+  const theme = editing || activeTheme({ ...state, preview: null });
   const pathname = usePathname();
 
   useEffect(() => {
@@ -95,43 +98,11 @@ export default function AppIconSync() {
 
   // Until the theme list loads, an app icon's hidden or deleted theme isn't
   // known yet: wait, rather than writing another theme into the address
-  const waiting = !!state.appTheme && theme.version !== state.appTheme;
+  const waiting = !editing && !!state.appTheme && theme.version !== state.appTheme;
 
   useEffect(() => {
     if (!waiting) apply(theme);
   }, [theme, pathname, waiting]);
 
-  // For now: inside a home screen app, show how it was opened, to find out
-  // why an icon opens the wrong theme on some phones
-  const [check, setCheck] = useState('');
-  const [hint, setHint] = useState('');
-  useEffect(() => {
-    try {
-      const app = window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
-      if (app) setCheck(`opened at ${sessionStorage.getItem('pi3d-launch') ?? '?'}`);
-      else setHint(sessionStorage.getItem(ADD_HINT_KEY) ?? '');
-    } catch {}
-  }, []);
-  const closeHint = () => {
-    setHint('');
-    try {
-      sessionStorage.removeItem(ADD_HINT_KEY);
-    } catch {}
-  };
-  if (hint) {
-    return (
-      <div role="status" style={{ position: 'fixed', left: 8, right: 8, bottom: 8, zIndex: 99999, background: '#111', color: '#fff', font: '15px system-ui', padding: '12px 14px', borderRadius: 12, boxShadow: '0 4px 20px rgba(0,0,0,.4)', display: 'flex', gap: 12, alignItems: 'center' }}>
-        <span style={{ flex: 1 }}>
-          This is v{hint}, ready for a phone. On an iPhone tap <b>Share</b>, then <b>Add to Home Screen</b>. On Android, open the browser menu and tap <b>Add to home screen</b>.
-        </span>
-        <button type="button" onClick={closeHint} style={{ background: '#fff', color: '#111', fontWeight: 700, borderRadius: 8, padding: '6px 12px' }}>OK</button>
-      </div>
-    );
-  }
-  if (!check) return null;
-  return (
-    <p style={{ position: 'fixed', left: 4, bottom: 4, zIndex: 99999, background: '#000', color: '#fff', font: '11px system-ui', padding: '2px 6px', borderRadius: 4, pointerEvents: 'none' }}>
-      App check: {check} · icon theme {state.appTheme || 'none'} · showing {theme.version} · {state.themes.length} themes, {state.deleted.length} deleted
-    </p>
-  );
+  return null;
 }
